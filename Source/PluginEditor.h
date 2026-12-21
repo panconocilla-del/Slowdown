@@ -22,6 +22,7 @@ private:
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
     float value = 1.0f, dragStartValue = 1.0f;
+    juce::Image grime;   // dust and scratches on the knob, generated once
     int dragStartY = 0;
 };
 
@@ -37,6 +38,8 @@ private:
     ReelXSpeedProcessor& proc;
     TurtleScene scene;
     SpeedKnob knob;
+    void buildPlate();
     juce::Rectangle<int> screenArea, valueArea, knobArea;
     juce::String shown;
+    juce::Image plateImg;   // aged plastic, generated once
 };

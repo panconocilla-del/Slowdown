@@ -34,4 +34,6 @@ private:
     std::vector<Part> parts;
     juce::Random rng;
     Mood mood = walk;
+    juce::Path crack;          // in 0..1 screen units
+    float glitch = 0, glitchY = 0;
 };

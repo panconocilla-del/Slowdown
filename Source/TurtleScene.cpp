@@ -1,5 +1,6 @@
 #include "TurtleScene.h"
 #include <cmath>
+#include <functional>
 
 static const juce::Colour kPal[4] = { juce::Colour (0xff0f380f), juce::Colour (0xff306230),
                                       juce::Colour (0xff8bac0f), juce::Colour (0xff9bbc0f) };
@@ -11,6 +12,27 @@ TurtleScene::TurtleScene()
     setOpaque (true);
     lastMs = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (40);
+
+    // A crack from the lower-left corner, with a couple of branches
+    juce::Random r (404);
+    std::function<void (juce::Point<float>, float, int)> branch = [&] (juce::Point<float> p, float a, int depth)
+    {
+        crack.startNewSubPath (p);
+        const int n = 4 + r.nextInt (3);
+        for (int i = 0; i < n; ++i)
+        {
+            a += (r.nextFloat() - 0.5f) * 0.9f;
+            p += { std::cos (a) * (0.018f + r.nextFloat() * 0.03f), std::sin (a) * (0.03f + r.nextFloat() * 0.04f) };
+            crack.lineTo (p);
+            if (depth < 2 && r.nextFloat() < 0.22f)
+            {
+                branch (p, a + (r.nextBool() ? 0.8f : -0.8f), depth + 1);
+                crack.startNewSubPath (p);
+            }
+        }
+    };
+    branch ({ 0.06f, 1.02f }, -1.1f, 0);
+    branch ({ 0.06f, 1.02f }, -0.35f, 1);
 }
 
 TurtleScene::Mood TurtleScene::moodOf (float s)
@@ -117,6 +139,8 @@ void TurtleScene::step (float dt)
     const float v = (m == sleep) ? 0.0f : 20.0f * s * s * s * (m == turbo ? 1.4f : 1.0f);
     scroll += v * dt;
     phase += dt * ((m == sleep) ? 0.0f : 5.0f * s * s * (m == turbo ? 1.6f : 1.0f));
+    if (glitch > 0) glitch -= dt;
+    else if (rng.nextFloat() < dt * 0.07f) { glitch = 0.08f + rng.nextFloat() * 0.12f; glitchY = rng.nextFloat(); }
     if (blink > 0) blink -= dt;
     else if (rng.nextFloat() < dt * 0.35f) blink = 0.12f;
 
@@ -236,8 +260,74 @@ void TurtleScene::paint (juce::Graphics& g)
     const int ox = (b.getWidth() - sw) / 2, oy = (b.getHeight() - sh) / 2;
     g.drawImageAt (scaled, ox, oy);
 
+    // signal glitch: a band of the picture jumps sideways for a moment
+    if (glitch > 0)
+    {
+        const int bandH = scale * (3 + (int) (glitchY * 5)), by = (int) (glitchY * (float) (sh - bandH));
+        g.drawImage (scaled, ox + scale * 3, oy + by, sw, bandH, 0, by, sw, bandH);
+    }
+
     static const char* labels[] = { "ZZZ...", "CHILL", "WALK", "RUN!", "TURBO!!" };
     g.setColour (kPal[0]);
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), (float) scale * 5.0f, juce::Font::bold));
     g.drawText (labels[(int) mood], ox + scale * 3, oy + scale * 2, sw / 2, scale * 7, juce::Justification::topLeft);
+
+    const auto area = juce::Rectangle<float> ((float) ox, (float) oy, (float) sw, (float) sh);
+    const float S = (float) scale;
+
+    // the gaps between LCD pixels
+    g.setColour (kPal[0].withAlpha (0.07f));
+    for (int x = 1; x < W; ++x) g.fillRect (area.getX() + (float) x * S, area.getY(), 1.0f, area.getHeight());
+    for (int y = 1; y < H; ++y) g.fillRect (area.getX(), area.getY() + (float) y * S, area.getWidth(), 1.0f);
+
+    // dead column, a stuck-bright half row, stuck pixels
+    g.setColour (kPal[1].withAlpha (0.55f));
+    g.fillRect (area.getX() + 87 * S, area.getY(), S, area.getHeight());
+    g.setColour (kPal[3].withAlpha (0.6f));
+    g.fillRect (area.getX(), area.getY() + 23 * S, 38 * S, S);
+    g.setColour (kPal[0]);
+    for (auto p : { juce::Point<int> (12, 41), juce::Point<int> (101, 12), juce::Point<int> (66, 58), juce::Point<int> (31, 8) })
+        g.fillRect (area.getX() + (float) p.x * S, area.getY() + (float) p.y * S, S, S);
+
+    // LCD rot spreading from the top-right corner
+    {
+        const auto c = juce::Point<float> (area.getRight() - area.getWidth() * 0.06f, area.getY() + area.getHeight() * 0.08f);
+        const float rads[3] = { 0.34f, 0.24f, 0.16f };
+        const float offs[3][2] = { { 0, 0 }, { -0.10f, 0.05f }, { 0.02f, 0.18f } };
+        for (int i = 0; i < 3; ++i)
+        {
+            const float rr = area.getHeight() * rads[i];
+            const auto cc = c + juce::Point<float> (offs[i][0] * area.getWidth(), offs[i][1] * area.getHeight());
+            juce::ColourGradient rot (kPal[0].withAlpha (0.55f), cc.x, cc.y, kPal[0].withAlpha (0.0f), cc.x + rr, cc.y, true);
+            g.setGradientFill (rot);
+            g.fillEllipse (cc.x - rr, cc.y - rr * 0.8f, 2 * rr, 1.6f * rr);
+        }
+        g.setColour (juce::Colour (0xffd8f07a).withAlpha (0.18f));   // the pale rim of the stain
+        g.drawEllipse (c.x - area.getHeight() * 0.36f, c.y - area.getHeight() * 0.3f, area.getHeight() * 0.72f, area.getHeight() * 0.62f, 1.5f);
+    }
+
+    // uneven, aging backlight
+    juce::ColourGradient vig (kPal[0].withAlpha (0.0f), area.getCentreX() - area.getWidth() * 0.1f, area.getCentreY(),
+                              kPal[0].withAlpha (0.38f), area.getX(), area.getY(), true);
+    g.setGradientFill (vig);
+    g.fillRect (area);
+
+    // cracked glass
+    const auto tf = juce::AffineTransform::scale (area.getWidth(), area.getHeight()).translated (area.getX(), area.getY());
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.strokePath (crack, juce::PathStrokeType (2.2f), tf.translated (1.0f, 1.0f));
+    g.setColour (juce::Colours::white.withAlpha (0.65f));
+    g.strokePath (crack, juce::PathStrokeType (1.0f), tf);
+    g.setColour (juce::Colours::white.withAlpha (0.25f));   // impact chip
+    g.fillEllipse (area.getX() + area.getWidth() * 0.04f, area.getBottom() - 10, 10, 10);
+
+    // glare on the glass
+    juce::Path glare;
+    glare.startNewSubPath (area.getX(), area.getY());
+    glare.lineTo (area.getX() + area.getWidth() * 0.45f, area.getY());
+    glare.lineTo (area.getX() + area.getWidth() * 0.15f, area.getBottom());
+    glare.lineTo (area.getX(), area.getBottom());
+    glare.closeSubPath();
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.fillPath (glare);
 }
