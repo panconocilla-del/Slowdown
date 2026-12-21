@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.22)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+project(PitchPill VERSION 0.1.0)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(JUCE_SOURCE)
+    add_subdirectory(${JUCE_SOURCE} juce EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.18-security GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(juce)
+endif()
+
+juce_add_plugin(PitchPill
+    COMPANY_NAME "panconocilla"
+    PRODUCT_NAME "PITCH PILL"
+    PLUGIN_MANUFACTURER_CODE Pcnc
+    PLUGIN_CODE Ppil
+    FORMATS VST3
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    VST3_CATEGORIES Fx "Pitch Shift"
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+
+set(PILL_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PillScreen.cpp)
+target_sources(PitchPill PRIVATE ${PILL_SOURCES})
+set(PILL_INCLUDES Source third_party/signalsmith-stretch/include third_party/signalsmith-linear/include)
+target_include_directories(PitchPill PRIVATE ${PILL_INCLUDES})
+if(MSVC)
+    target_compile_options(PitchPill PRIVATE /bigobj)
+endif()
+target_compile_definitions(PitchPill PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(PitchPill PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+
+if(PILL_SNAPSHOT)
+    juce_add_console_app(pill_snapshot)
+    target_sources(pill_snapshot PRIVATE tests/ui_snapshot.cpp ${PILL_SOURCES})
+    target_include_directories(pill_snapshot PRIVATE ${PILL_INCLUDES})
+    target_compile_definitions(pill_snapshot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(pill_snapshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()

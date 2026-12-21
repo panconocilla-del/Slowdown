@@ -12,3 +12,7 @@ Plugin VST3 de una sola perilla: cambia la velocidad de la cinta (varispeed) de 
 GitHub Actions lo compila para Windows en cada push. El resultado (`REEL-X-Speed-Windows.zip`) queda en la rama `builds`.
 
 En local: `cmake -S . -B build && cmake --build build --config Release --target ReelXSpeed_VST3`
+
+# PITCH PILL
+
+Pitch shifter VST3, en la carpeta `pitch-pill/`. Cambia el tono sin cambiar la duración: de −24 a +24 semitonos, con cents y dos modos, FAST (unos 50 ms de latencia) y HQ (unos 120 ms, mejor para cambios grandes). En la pantalla hay un blíster de 12 cápsulas: cada semitono saca media cápsula y los cents van rompiendo la siguiente. Usa Signalsmith Stretch (licencia MIT, en `pitch-pill/third_party`). El resultado de la compilación queda en la rama `builds-pitch`.
