@@ -259,35 +259,9 @@ void TurtleScene::paint (juce::Graphics& g)
     for (int x = 1; x < W; ++x) g.fillRect (area.getX() + (float) x * S, area.getY(), 1.0f, area.getHeight());
     for (int y = 1; y < H; ++y) g.fillRect (area.getX(), area.getY() + (float) y * S, area.getWidth(), 1.0f);
 
-    // dead column, a stuck-bright half row, stuck pixels
-    g.setColour (kPal[1].withAlpha (0.55f));
-    g.fillRect (area.getX() + 87 * S, area.getY(), S, area.getHeight());
-    g.setColour (kPal[3].withAlpha (0.6f));
-    g.fillRect (area.getX(), area.getY() + 23 * S, 38 * S, S);
-    g.setColour (kPal[0]);
-    for (auto p : { juce::Point<int> (12, 41), juce::Point<int> (101, 12), juce::Point<int> (66, 58), juce::Point<int> (31, 8) })
-        g.fillRect (area.getX() + (float) p.x * S, area.getY() + (float) p.y * S, S, S);
-
-    // LCD rot spreading from the top-right corner
-    {
-        const auto c = juce::Point<float> (area.getRight() - area.getWidth() * 0.06f, area.getY() + area.getHeight() * 0.08f);
-        const float rads[3] = { 0.34f, 0.24f, 0.16f };
-        const float offs[3][2] = { { 0, 0 }, { -0.10f, 0.05f }, { 0.02f, 0.18f } };
-        for (int i = 0; i < 3; ++i)
-        {
-            const float rr = area.getHeight() * rads[i];
-            const auto cc = c + juce::Point<float> (offs[i][0] * area.getWidth(), offs[i][1] * area.getHeight());
-            juce::ColourGradient rot (kPal[0].withAlpha (0.55f), cc.x, cc.y, kPal[0].withAlpha (0.0f), cc.x + rr, cc.y, true);
-            g.setGradientFill (rot);
-            g.fillEllipse (cc.x - rr, cc.y - rr * 0.8f, 2 * rr, 1.6f * rr);
-        }
-        g.setColour (juce::Colour (0xffd8f07a).withAlpha (0.18f));   // the pale rim of the stain
-        g.drawEllipse (c.x - area.getHeight() * 0.36f, c.y - area.getHeight() * 0.3f, area.getHeight() * 0.72f, area.getHeight() * 0.62f, 1.5f);
-    }
-
     // uneven, aging backlight
     juce::ColourGradient vig (kPal[0].withAlpha (0.0f), area.getCentreX() - area.getWidth() * 0.1f, area.getCentreY(),
-                              kPal[0].withAlpha (0.38f), area.getX(), area.getY(), true);
+                              kPal[0].withAlpha (0.22f), area.getX(), area.getY(), true);
     g.setGradientFill (vig);
     g.fillRect (area);
 

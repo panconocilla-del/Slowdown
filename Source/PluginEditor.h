@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "TurtleScene.h"
+#include "BinaryData.h"
 
 // The one knob: drag up/down, Shift for fine, wheel, double-click = 1.00x, arrow keys
 class SpeedKnob : public juce::Component
@@ -22,7 +23,6 @@ private:
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
     float value = 1.0f, dragStartValue = 1.0f;
-    juce::Image grime;   // matte grain on the knob, generated once
     int dragStartY = 0;
 };
 
@@ -38,8 +38,8 @@ private:
     ReelXSpeedProcessor& proc;
     TurtleScene scene;
     SpeedKnob knob;
-    void buildPlate();
     juce::Rectangle<int> screenArea, valueArea, knobArea;
     juce::String shown;
-    juce::Image plateImg;   // aged plastic, generated once
+    juce::Image glowImg;    // blurred readout, rebuilt only when the number changes
+    juce::String glowFor;
 };

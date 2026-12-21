@@ -35,6 +35,8 @@ juce_add_plugin(ReelXSpeed
     VST3_CATEGORIES Fx "Pitch Shift"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(ReelXSpeedAssets SOURCES Assets/case.png Assets/knob_strip.png Assets/DejaVuSansMono-Bold.ttf)
+
 target_sources(ReelXSpeed PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -50,6 +52,7 @@ target_compile_definitions(ReelXSpeed PUBLIC
 
 target_link_libraries(ReelXSpeed
     PRIVATE
+        ReelXSpeedAssets
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
@@ -68,5 +71,5 @@ if(REELX_SNAPSHOT)
     target_sources(ui_snapshot PRIVATE tests/ui_snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/TurtleScene.cpp)
     target_include_directories(ui_snapshot PRIVATE Source)
     target_compile_definitions(ui_snapshot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
-    target_link_libraries(ui_snapshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    target_link_libraries(ui_snapshot PRIVATE ReelXSpeedAssets juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()
