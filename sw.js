@@ -1,5 +1,5 @@
 // REEL-X: guarda la app en el dispositivo para que abra sin conexión
-const CACHE = 'reelx-v1';
+const CACHE = 'reelx-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

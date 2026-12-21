@@ -4896,7 +4896,34 @@ a.length>D&&(D=a.length,p=0|1.25*D+7200,r=new Int8Array(p));a=u.lame_encode_buff
       }
 
       /* ------------------------------------------------------------ enganche con la interfaz */
+      // Vigilante de PLAY: si el móvil deja el audio parado, se reactiva y se avisa
+      let lastMode = 'idle';
+      let watchTimer = 0;
+      function watchPlay() {
+        clearTimeout(watchTimer);
+        if (!audioCtx) return;
+        const c = audioCtx;
+        const t0 = c.currentTime;
+        if (ctxIsSafe) {
+          const ms = Math.round((outLag + ((activeChain && activeChain.latency) || 0)) * 1000);
+          if (ms > 250) showToast(`SAFE on • the sound starts ~${ms} ms late (turn SAFE off for instant play)`);
+        }
+        watchTimer = setTimeout(async () => {
+          if (mode !== 'playing' || audioCtx !== c) return;
+          if (c.currentTime - t0 > 0.2) return;            // el audio avanza: todo bien
+          try { await c.resume(); } catch (e) {}
+          watchTimer = setTimeout(() => {
+            if (mode !== 'playing' || audioCtx !== c) return;
+            if (c.currentTime - t0 > 0.3) return;
+            stopAll();
+            showToast('⚠ The phone paused the audio • tap PLAY again (or close and reopen the app)');
+          }, 700);
+        }, 900);
+      }
+
       function afterUI() {
+        if (mode === 'playing' && lastMode !== 'playing') watchPlay();
+        lastMode = mode;
         trackBuffer();
         wantWake = mode === 'recording' || mode === 'playing' || dubbing;
         syncWake();
