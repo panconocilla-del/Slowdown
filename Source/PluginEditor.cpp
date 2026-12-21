@@ -121,89 +121,66 @@ void SpeedKnob::paint (juce::Graphics& g)
         g.drawLine (c.x + r1 * std::sin (a), c.y - r1 * std::cos (a), c.x + r2 * std::sin (a), c.y - r2 * std::cos (a), big ? 2.2f : 1.1f);
     }
 
-    // skirt: worn black bakelite
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillEllipse (c.x - R + 1, c.y - R + R * 0.09f, 2 * R, 2 * R);
-    juce::ColourGradient ring (juce::Colour (0xff403b31), c.x - R * 0.3f, c.y - R * 0.5f, juce::Colour (0xff14130e), c.x + R * 0.4f, c.y + R, true);
+    // matte plastic knob: soft, even shading with no shine
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillEllipse (c.x - R + 1, c.y - R + R * 0.08f, 2 * R, 2 * R);
+    juce::ColourGradient ring (juce::Colour (0xff36332d), c.x, c.y - R, juce::Colour (0xff24221e), c.x, c.y + R, false);
     g.setGradientFill (ring);
     g.fillEllipse (c.x - R, c.y - R, 2 * R, 2 * R);
-    // scuffs on the skirt edge (do not rotate: light catches the same spots)
-    juce::Random sc (5);
-    for (int i = 0; i < 14; ++i)
-    {
-        const float a = sc.nextFloat() * 2 * pi, len = 0.08f + sc.nextFloat() * 0.25f;
-        juce::Path arc;
-        arc.addCentredArc (c.x, c.y, R * 0.97f, R * 0.97f, 0, a, a + len, true);
-        g.setColour (juce::Colour (0xffb8ad90).withAlpha (0.12f + 0.15f * sc.nextFloat()));
-        g.strokePath (arc, juce::PathStrokeType (1.0f + sc.nextFloat() * 1.5f));
-    }
 
-    // ribbed body (rotates), dust settled in the grooves
+    // ribbed grip (rotates), low contrast like moulded plastic
     const float norm = (value - ReelXSpeedProcessor::kMin) / kRange;
     const float ang = start + norm * sweep;
     const float rb = R * 0.82f;
-    g.setColour (juce::Colour (0xff2a2620));
+    g.setColour (juce::Colour (0xff2a2824));
     g.fillEllipse (c.x - rb, c.y - rb, 2 * rb, 2 * rb);
-    juce::Random dust (23);
+    g.setColour (juce::Colour (0xff35322d));
     for (int i = 0; i < 45; ++i)
     {
         const float a0 = ang + (float) i * 2 * pi / 45;
         juce::Path wedge;
         wedge.addPieSegment (c.x - rb, c.y - rb, 2 * rb, 2 * rb, a0, a0 + pi / 45, 0.55f);
-        g.setColour (juce::Colour (0xff4a453b).interpolatedWith (juce::Colour (0xff7d7259), dust.nextFloat() * 0.35f));
         g.fillPath (wedge);
-        // grime in the groove next to the rib
-        juce::Path groove;
-        groove.addPieSegment (c.x - rb, c.y - rb, 2 * rb, 2 * rb, a0 + pi / 45, a0 + pi / 45 * 1.35f, 0.6f);
-        g.setColour (juce::Colour (0xff8c7f62).withAlpha (0.15f + 0.3f * dust.nextFloat()));
-        g.fillPath (groove);
     }
-    g.setColour (juce::Colour (0xff17150f));
-    g.drawEllipse (c.x - rb, c.y - rb, 2 * rb, 2 * rb, 2.5f);
+    g.setColour (juce::Colour (0xff1f1d1a));
+    g.drawEllipse (c.x - rb, c.y - rb, 2 * rb, 2 * rb, 2.0f);
 
-    // cap with scratches that turn with the knob
+    // flat top
     const float rc = R * 0.6f;
-    juce::ColourGradient cap (juce::Colour (0xff6e6857), c.x - rc * 0.35f, c.y - rc * 0.45f, juce::Colour (0xff27241e), c.x + rc * 0.5f, c.y + rc * 0.8f, true);
+    juce::ColourGradient cap (juce::Colour (0xff3a3731), c.x, c.y - rc, juce::Colour (0xff2e2b27), c.x, c.y + rc, false);
     g.setGradientFill (cap);
     g.fillEllipse (c.x - rc, c.y - rc, 2 * rc, 2 * rc);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawEllipse (c.x - rc + 1, c.y - rc + 1, 2 * rc - 2, 2 * rc - 2, 1.0f);
+
+    // fine matte grain over the whole knob
+    const int gs = (int) std::ceil (2 * R);
+    if (! grime.isValid() || grime.getWidth() != gs)
     {
-        juce::Graphics::ScopedSaveState s (g);
+        grime = juce::Image (juce::Image::ARGB, gs, gs, true);
+        juce::Random gr (8);
+        juce::Image::BitmapData bd (grime, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < gs; ++y)
+            for (int x = 0; x < gs; ++x)
+            {
+                const float n = gr.nextFloat();
+                bd.setPixelColour (x, y, (n > 0.5f ? juce::Colours::white : juce::Colours::black).withAlpha (std::abs (n - 0.5f) * 0.10f));
+            }
+    }
+    {
+        juce::Graphics::ScopedSaveState st (g);
         juce::Path clip;
-        clip.addEllipse (c.x - rc, c.y - rc, 2 * rc, 2 * rc);
+        clip.addEllipse (c.x - R, c.y - R, 2 * R, 2 * R);
         g.reduceClipRegion (clip);
-        const auto rot = juce::AffineTransform::rotation (ang).translated (c.x, c.y);
-        juce::Random scr (31);
-        for (int i = 0; i < 26; ++i)
-        {
-            float x1 = (scr.nextFloat() * 2 - 1) * rc, y1 = (scr.nextFloat() * 2 - 1) * rc;
-            const float a = scr.nextFloat() * pi, l = rc * (0.08f + scr.nextFloat() * 0.45f);
-            float x2 = x1 + std::cos (a) * l, y2 = y1 + std::sin (a) * l;
-            rot.transformPoints (x1, y1, x2, y2);
-            g.setColour ((i % 3 ? juce::Colour (0xffd8ceb2) : juce::Colours::black).withAlpha (0.10f + 0.16f * scr.nextFloat()));
-            g.drawLine (x1, y1, x2, y2, 0.7f);
-        }
-        // greasy fingerprint sheen
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.fillEllipse (c.x - rc * 0.7f, c.y - rc * 0.8f, rc * 1.0f, rc * 0.6f);
+        g.drawImageAt (grime, (int) (c.x - R), (int) (c.y - R));
     }
 
-    // pointer: white paint, chipped and rubbed
+    // pointer: clean painted line
     {
-        const auto rot = juce::AffineTransform::rotation (ang).translated (c.x, c.y);
         juce::Path ptr;
         ptr.addRoundedRectangle (-3.0f, -rb * 0.98f, 6.0f, rb * 0.36f, 3.0f);
-        g.setColour (juce::Colour (0xffe9dfc2));
-        g.fillPath (ptr, rot);
-        juce::Random chip (47);
-        for (int i = 0; i < 7; ++i)
-        {
-            juce::Path d;
-            const float y = -rb * (0.66f + chip.nextFloat() * 0.3f), x = -3.0f + chip.nextFloat() * 5.0f;
-            const float s = 1.0f + chip.nextFloat() * 1.8f;
-            d.addEllipse (x, y, s, s * (0.6f + chip.nextFloat()));
-            g.setColour (juce::Colour (0xff3b372e).withAlpha (0.7f));
-            g.fillPath (d, rot);
-        }
+        g.setColour (juce::Colour (0xffe6e0cf));
+        g.fillPath (ptr, juce::AffineTransform::rotation (ang).translated (c.x, c.y));
     }
 
     if (hasKeyboardFocus (false))

@@ -1,6 +1,5 @@
 #include "TurtleScene.h"
 #include <cmath>
-#include <functional>
 
 static const juce::Colour kPal[4] = { juce::Colour (0xff0f380f), juce::Colour (0xff306230),
                                       juce::Colour (0xff8bac0f), juce::Colour (0xff9bbc0f) };
@@ -13,26 +12,6 @@ TurtleScene::TurtleScene()
     lastMs = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (40);
 
-    // A crack from the lower-left corner, with a couple of branches
-    juce::Random r (404);
-    std::function<void (juce::Point<float>, float, int)> branch = [&] (juce::Point<float> p, float a, int depth)
-    {
-        crack.startNewSubPath (p);
-        const int n = 4 + r.nextInt (3);
-        for (int i = 0; i < n; ++i)
-        {
-            a += (r.nextFloat() - 0.5f) * 0.9f;
-            p += { std::cos (a) * (0.018f + r.nextFloat() * 0.03f), std::sin (a) * (0.03f + r.nextFloat() * 0.04f) };
-            crack.lineTo (p);
-            if (depth < 2 && r.nextFloat() < 0.22f)
-            {
-                branch (p, a + (r.nextBool() ? 0.8f : -0.8f), depth + 1);
-                crack.startNewSubPath (p);
-            }
-        }
-    };
-    branch ({ 0.06f, 1.02f }, -1.1f, 0);
-    branch ({ 0.06f, 1.02f }, -0.35f, 1);
 }
 
 TurtleScene::Mood TurtleScene::moodOf (float s)
@@ -311,15 +290,6 @@ void TurtleScene::paint (juce::Graphics& g)
                               kPal[0].withAlpha (0.38f), area.getX(), area.getY(), true);
     g.setGradientFill (vig);
     g.fillRect (area);
-
-    // cracked glass
-    const auto tf = juce::AffineTransform::scale (area.getWidth(), area.getHeight()).translated (area.getX(), area.getY());
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.strokePath (crack, juce::PathStrokeType (2.2f), tf.translated (1.0f, 1.0f));
-    g.setColour (juce::Colours::white.withAlpha (0.65f));
-    g.strokePath (crack, juce::PathStrokeType (1.0f), tf);
-    g.setColour (juce::Colours::white.withAlpha (0.25f));   // impact chip
-    g.fillEllipse (area.getX() + area.getWidth() * 0.04f, area.getBottom() - 10, 10, 10);
 
     // glare on the glass
     juce::Path glare;

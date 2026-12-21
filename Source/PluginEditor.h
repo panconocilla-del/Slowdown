@@ -22,7 +22,7 @@ private:
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
     float value = 1.0f, dragStartValue = 1.0f;
-    juce::Image grime;   // dust and scratches on the knob, generated once
+    juce::Image grime;   // matte grain on the knob, generated once
     int dragStartY = 0;
 };
 
