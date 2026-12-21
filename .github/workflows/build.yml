@@ -1,0 +1,50 @@
+name: Build VST3
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build --config Release --target ReelXSpeed_VST3 --parallel 4 2>&1 | tee build.log
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $src = Get-ChildItem -Path build -Recurse -Directory -Filter "REEL-X Speed.vst3" | Select-Object -First 1
+          Compress-Archive -Path $src.FullName -DestinationPath "REEL-X-Speed-Windows.zip"
+
+      # The finished plugin (or the error log) goes to the "builds" branch
+      - name: Publish to builds branch
+        if: always()
+        shell: bash
+        run: |
+          mkdir out
+          cp *.log out/ 2>/dev/null || true
+          cp REEL-X-Speed-Windows.zip out/ 2>/dev/null || true
+          echo "${{ job.status }} ${{ github.sha }}" > out/STATUS.txt
+          cd out
+          git init -q -b builds
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "build ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds
