@@ -153,32 +153,58 @@ void Knob::set (float v, bool gesture)
     else attach.setValueAsCompleteGesture (v);
 }
 
+// The value follows the cap in about 40 ms: quick enough to feel solid, slow enough never to step
+void Knob::glideTo (double st)
+{
+    goal = juce::jlimit (-24.0, 24.0, st);
+    if (! open) { shown = fine.get(); fine.gesture (true); open = true; }
+    if (! isTimerRunning()) { lastMs = juce::Time::getMillisecondCounterHiRes(); startTimerHz (90); }
+}
+
+void Knob::timerCallback()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    shown += (goal - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, now - lastMs) / 22.0));
+    lastMs = now;
+    const bool there = std::abs (goal - shown) < 0.002;
+    if (there) shown = goal;
+    fine.set (shown);
+    repaint();
+    if (there && ! held) settle();
+}
+
+void Knob::settle()
+{
+    stopTimer();
+    if (! open) return;
+    if (fine.get() != goal) fine.set (goal);
+    fine.gesture (false);
+    open = false;
+}
+
 void Knob::mouseDown (const juce::MouseEvent& e)
 {
-    dragY = lastY = e.getScreenY();
-    dragStart = value;
     if (fine.get)
     {
-        fineNow = fine.get();
-        hand.reset();
-        lastMs = e.eventTime.toMilliseconds();
-        e.source.enableUnboundedMouseMovement (true, false);   // never runs out of screen
-        fine.gesture (true);
+        lastY = e.position.y;
+        held = true;
+        glideTo (open ? goal : fine.get());
+        return;
     }
-    else attach.beginGesture();
+    dragY = e.getScreenY();
+    dragStart = value;
+    attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
 {
     if (fine.get)
     {
-        const double px = lastY - e.getScreenY();
-        lastY = e.getScreenY();
-        const auto ms = e.eventTime.toMilliseconds();
-        const double moved = hand.cents (px, (double) (ms - lastMs));
-        lastMs = ms;
-        const double cents = e.mods.isShiftDown() ? px * 0.1 : moved;
-        fineNow = juce::jlimit (-24.0, 24.0, fineNow + cents / 100.0);
-        fine.set (e.mods.isCommandDown() || e.mods.isCtrlDown() ? std::round (fineNow) : fineNow);
+        if (! held) return;                       // the tail of a double-click
+        const double px = lastY - e.position.y;
+        lastY = e.position.y;
+        const double travel = getHeight() - kTravelTop - kTravelBottom;
+        const double st = goal + px * (e.mods.isShiftDown() ? 0.01 : 48.0 / travel);
+        glideTo (st);
         return;
     }
     const auto r = param.getNormalisableRange();
@@ -187,12 +213,13 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 }
 void Knob::mouseUp (const juce::MouseEvent& e)
 {
-    if (fine.get) { e.source.enableUnboundedMouseMovement (false); fine.gesture (false); }
+    juce::ignoreUnused (e);
+    if (fine.get) { held = false; if (std::abs (goal - fine.get()) < 0.0005) settle(); else glideTo (goal); }
     else attach.endGesture();
 }
 void Knob::mouseDoubleClick (const juce::MouseEvent&)
 {
-    if (fine.get) { fineNow = 0; fine.set (0); return; }
+    if (fine.get) { held = false; glideTo (0); return; }
     set (param.convertFrom0to1 (param.getDefaultValue()), false); }
 void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
@@ -200,9 +227,7 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
     if (fine.get)   // 1 cent a notch; Shift: a tenth; Ctrl/Cmd: a semitone
     {
         const double step = e.mods.isCommandDown() || e.mods.isCtrlDown() ? 1.0 : e.mods.isShiftDown() ? 0.001 : 0.01;
-        fine.gesture (true);
-        fine.set (fine.get() + dir * step);
-        fine.gesture (false);
+        glideTo ((open ? goal : fine.get()) + dir * step);
         return;
     }
     // Shift: tenths, on the knobs that have them
@@ -219,11 +244,9 @@ bool Knob::keyPressed (const juce::KeyPress& k)
         else if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) step = -unit;
         else if (k.isKeyCode (juce::KeyPress::pageUpKey)) step = 1;
         else if (k.isKeyCode (juce::KeyPress::pageDownKey)) step = -1;
-        else if (k.isKeyCode (juce::KeyPress::homeKey)) step = -fine.get();
+        else if (k.isKeyCode (juce::KeyPress::homeKey)) { glideTo (0); return true; }
         else return false;
-        fine.gesture (true);
-        fine.set (fine.get() + step);
-        fine.gesture (false);
+        glideTo ((open ? goal : fine.get()) + step);
         return true;
     }
     if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) { set (value + wheel, false); return true; }
@@ -605,7 +628,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.decimals = 2;
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Runs through every cent: slow = 1 cent per pixel, fast = big strides. Shift: tenths. Ctrl/Cmd: whole semitones. Double-click: 0");
+    semis.setTooltip ("Drag: goes with the mouse. Shift + drag, or the wheel: cent by cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");

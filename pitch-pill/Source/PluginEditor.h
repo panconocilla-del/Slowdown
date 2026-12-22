@@ -2,10 +2,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "PillScreen.h"
-#include "HandSpeed.h"
 
 // Matte plastic knob for one parameter. Drag up/down, Shift = fine, wheel, double-click = default.
-class Knob : public juce::Component, public juce::SettableTooltipClient
+class Knob : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     Knob (juce::RangedAudioParameter& p, float pixelsForFullRange, float wheelStep);
@@ -18,8 +17,8 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
-    // Fine mode, drawn as a vertical console fader: it runs through every cent, over both parameters.
-    // See HandSpeed: slow is one cent a pixel, a normal pace carries the cap along with the mouse.
+    // Drawn as a vertical console fader over both parameters. The cap always goes with the
+    // mouse; the value glides after it, running through every cent. Shift: one cent a pixel.
     struct Fine
     {
         std::function<double()> get;                 // semitones, with cents
@@ -27,16 +26,18 @@ public:
         std::function<void (bool)> gesture;          // true = begins
     };
     void setFine (Fine f) { fine = std::move (f); }
+    void settle();                                   // finish a glide at once
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 78.0f, kCapH = 42.0f, kTravelTop = 26.0f, kTravelBottom = 26.0f;
 
 private:
     void paintFader (juce::Graphics&);
     Fine fine;
-    double fineNow = 0;
-    HandSpeed hand;
-    juce::int64 lastMs = 0;
-    int lastY = 0;
+    void timerCallback() override;
+    void glideTo (double st);
+    double goal = 0, shown = 0, lastMs = 0;
+    float lastY = 0;
+    bool held = false, open = false;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
@@ -103,6 +104,7 @@ class PitchPillEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit PitchPillEditor (PitchPillProcessor&);
+    ~PitchPillEditor() override { semis.settle(); }
     void paint (juce::Graphics&) override;
     void resized() override;
 

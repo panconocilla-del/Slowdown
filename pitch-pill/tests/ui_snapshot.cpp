@@ -34,10 +34,22 @@ int main()
         for (int i = 0; i < 10; ++i)
         {
             k->keyPressed (juce::KeyPress (juce::KeyPress::upKey));
+            k->settle();
             even = even && std::abs (now() - last - 0.01) < 1e-4; last = now();
             trail << (int) proc.apvts.getRawParameterValue ("semitones")->load() << "/" << juce::String (proc.apvts.getRawParameterValue ("cents")->load(), 0) << " ";
         }
         std::printf ("1 cent steps: %s %s\n", trail.toRawUTF8(), even ? "OK" : "FAIL");
+    }
+    {   // the fader under a real sequence of mouse events: it must move on every one of them
+        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
+        field ("Ratio").set (1.0);
+        auto ev = [&] (float y, int clicks) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 87.0f, y }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, k, k, juce::Time::getCurrentTime(), { 87.0f, 83.0f }, juce::Time::getCurrentTime(), clicks, true); };
+        k->mouseDown (ev (83, 1)); double last = now(), sum = 0; int still = 0;
+        for (int i = 1; i <= 40; ++i) { k->mouseDrag (ev (83.0f - (float) i, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (25); if (now() <= last + 0.02) ++still; sum += now() - last; last = now(); }
+        k->mouseUp (ev (43, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        expect ("drag 40 px, one by one: semitones", now(), 40 * 48.0 / 114, 0.02); expect ("   moves that did nothing", still, 0, 0.5);
+        k->mouseDown (ev (43, 2)); k->mouseDoubleClick (ev (43, 2)); k->mouseDrag (ev (42, 2)); k->mouseUp (ev (42, 2)); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        expect ("double-click goes to 0", now(), 0, 0.0001);
     }
     // interference: a short sequence with one burst in it
     for (int i = 0; i < 24; ++i)

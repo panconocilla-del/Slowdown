@@ -20,7 +20,6 @@ jobs:
           cd pitch-pill
           g++ -O2 -std=c++17 -ISource -Ithird_party/signalsmith-stretch/include -Ithird_party/signalsmith-linear/include tests/pitch_test.cpp -o pitch_test && ./pitch_test
           g++ -O2 -std=c++17 -ISource -Ithird_party/signalsmith-stretch/include -Ithird_party/signalsmith-linear/include tests/level_test.cpp -o level_test && ./level_test
-          g++ -O2 -std=c++17 -ISource tests/hand_test.cpp -o hand_test && ./hand_test
 
   reel-x-speed:
     strategy:
