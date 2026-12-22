@@ -31,7 +31,8 @@ public:
         while (size < delay * 2 + maxHop * 4 + window * 4 + 8192) size *= 2;
         ring.assign ((size_t) channels, std::vector<float> ((size_t) size, 0.0f));
         mono.assign ((size_t) size, 0.0f);
-        lp.assign ((size_t) channels, {});
+        for (auto& b : bank) b.state.assign ((size_t) channels, {});
+        blendStep = (float) (1.0 / (0.012 * sr));
         buildSinc();
         reset();
     }
@@ -40,7 +41,8 @@ public:
     {
         for (auto& c : ring) std::fill (c.begin(), c.end(), 0.0f);
         std::fill (mono.begin(), mono.end(), 0.0f);
-        for (auto& c : lp) c = {};
+        for (auto& b : bank) for (auto& c : b.state) c = {};
+        blend = 1.0f;
         writePos = size;
         attacks.fill (-1000000);
         quick = slow = 0;
@@ -56,7 +58,7 @@ public:
     {
         const int ch = std::min (numCh, channels);
         const double glide = 1.0 - std::exp (-1.0 / (0.005 * sr));
-        setLowPass();
+        if (blend >= 1.0f) setLowPass();
         for (int i = 0; i < n; ++i)
         {
             const auto w = (size_t) (writePos & (size - 1));
@@ -64,12 +66,13 @@ public:
             for (int c = 0; c < ch; ++c)
             {
                 float x = io[c][i];
-                if (filtering) for (int s = 0; s < 4; ++s) x = lp[(size_t) c][(size_t) s].run (x, coef[(size_t) s]);
+                x = blend < 1.0f ? bank[1].run (x, c) * (1.0f - blend) + bank[0].run (x, c) * blend : bank[0].run (x, c);
                 ring[(size_t) c][w] = x;
                 m += x;
             }
             mono[w] = m;
             ++writePos;
+            if (blend < 1.0f) blend = std::min (1.0f, blend + blendStep);
 
             // attacks (a drum, a plucked note): the splices must neither swallow nor repeat them
             const float mag = std::abs (m);
@@ -154,17 +157,29 @@ private:
     // Shifting up would fold the top octaves back down: remove them first
     struct Coef { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
     struct State { double z1 = 0, z2 = 0; float run (float x, const Coef& c) { const double y = c.b0 * x + z1; z1 = c.b1 * x - c.a1 * y + z2; z2 = c.b2 * x - c.a2 * y; return (float) y; } };
+    struct Bank
+    {
+        std::array<Coef, 4> coef;
+        std::vector<std::array<State, 4>> state;
+        double cut = 0;                               // the ratio it was made for, 0 = open
+        float run (float x, int c) { if (cut > 0) for (size_t s = 0; s < 4; ++s) x = state[(size_t) c][s].run (x, coef[s]); return x; }
+    };
+    // A jump of an octave needs another filter at once: the old one hands over in 12 ms, or it clicks
     void setLowPass()
     {
-        filtering = target > 1.02;
-        if (! filtering || target == lpFor) return;
-        lpFor = target;
+        const double want = target > 1.02 ? target : 0.0;
+        if (want == bank[0].cut) return;
+        std::swap (bank[0], bank[1]);
+        blend = 0.0f;
+        bank[0].cut = want;
+        if (want == 0.0) return;
+        for (size_t c = 0; c < bank[0].state.size(); ++c) bank[0].state[c] = bank[1].cut > 0 ? bank[1].state[c] : std::array<State, 4> {};
         const double w = 2 * 3.14159265358979 * std::min (0.45, 0.44 / target), cw = std::cos (w), sw = std::sin (w);
         static constexpr double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };   // 8th-order Butterworth
         for (int s = 0; s < 4; ++s)
         {
             const double al = sw / (2 * q[s]), a0 = 1 + al;
-            coef[(size_t) s] = { (1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - al) / a0 };
+            bank[0].coef[(size_t) s] = { (1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - al) / a0 };
         }
     }
 
@@ -236,11 +251,10 @@ private:
     float quick = 0, slow = 0, quickUp = 0.1f, quickDown = 0.01f, slowRate = 0.001f;
     std::vector<std::vector<float>> ring;
     std::vector<float> mono, sinc;
-    std::vector<std::array<State, 4>> lp;
-    std::array<Coef, 4> coef;
-    double sr = 48000, pos = 0, old = 0, now = 1, target = 1, fade = 1, step = 0.01, lpFor = 0;
+    std::array<Bank, 2> bank;
+    float blend = 1.0f, blendStep = 0.002f;
+    double sr = 48000, pos = 0, old = 0, now = 1, target = 1, fade = 1, step = 0.01;
     float match = 1;
-    bool filtering = false;
     int channels = 2, delay = 2400, maxHop = 1344, minHop = 120, window = 480;
     int64_t size = 1, writePos = 0;
 };

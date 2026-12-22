@@ -45,6 +45,7 @@ public:
         mode = std::clamp (newMode, 0, 3);
         time.setRatio (ratio());
         time.snapRatio();
+        levelNow = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
         fadeIn = 1.0f;
         mixNow = mix;
         shaped = shaping() ? 1.0f : 0.0f;
@@ -100,7 +101,8 @@ public:
                 s.process (in.data(), len, out.data(), len);
                 // long blocks lose a little level the lower they go: measured, about 0.05 dB a semitone
                 const auto g = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
-                for (auto& w : wet) for (int i = 0; i < len; ++i) w[(size_t) i] *= g;
+                const float k = (float) (1.0 - std::exp (-1.0 / (0.01 * sr)));      // an octave jump must not step the level
+                for (int i = 0; i < len; ++i) { levelNow += (g - levelNow) * k; for (auto& w : wet) w[(size_t) i] *= levelNow; }
             }
             else
             {
@@ -156,7 +158,7 @@ private:
     std::vector<std::vector<float>> work, wet, dry, plain;
     std::vector<float*> in, out;
     double sr = 48000, shift = 0, formant = 0;
-    float mix = 1.0f, mixNow = 1.0f, fadeIn = 1.0f, shaped = 0.0f;
+    float mix = 1.0f, mixNow = 1.0f, fadeIn = 1.0f, shaped = 0.0f, levelNow = 1.0f;
     int channels = 2, mode = fast, at = 0, size = 1, maxLen = 512, reported = 0;
     bool keepVoice = false;
 };

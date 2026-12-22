@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
+#include <cmath>
 #include "PitchEngine.h"
 
 class PitchPillProcessor : public juce::AudioProcessor
@@ -27,11 +28,11 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    double getShift() const;   // semitones incl. cents
-    // Semitones and cents are two parameters. While the editor writes both, the audio
-    // follows this total, so rolling over from +7.99 to +8.00 never blips.
-    void holdShift (double total) { held.store (total); }
-    void releaseShift() { held.store (kFree); }
+    // The only two values the pitch is made of. Neither is ever worked out from the other.
+    int transposeSemitones() const { return juce::roundToInt (semis->load()); }     // the fader
+    double fineCents() const { return (double) cents->load(); }                     // the CENTS knob
+    double getShift() const { return transposeSemitones() + fineCents() / 100.0; }
+    double pitchRatio() const { return std::pow (2.0, transposeSemitones() / 12.0 + fineCents() / 1200.0); }
 
 private:
     PitchEngine engine;
@@ -43,8 +44,6 @@ private:
     std::atomic<float>* mix = nullptr;
     double sr = 48000;
     int maxBlock = 512;
-    static constexpr double kFree = 1000.0;
-    std::atomic<double> held { kFree };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchPillProcessor)
 };

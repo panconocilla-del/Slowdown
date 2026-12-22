@@ -41,62 +41,61 @@ static void controls()
     auto ev = [&] (juce::Component* c, float y, int clicks = 1, int mods = 0) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 20.0f, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods), 0, 0, 0, 0, 0, c, c, juce::Time::getCurrentTime(), { 20.0f, y }, juce::Time::getCurrentTime(), clicks, true); };
     juce::Random r (4);
 
-    // the promise: the cap and the pointer never come apart, whatever the speed, the direction or the mouse
-    double apart = 0; int moves = 0, notWhole = 0, dead = 0;
-    for (int round = 0; round < 60; ++round)
+    auto field = [&] (const char* t) { return dynamic_cast<ValueField*> (child (t)); };
+    auto* ck = dynamic_cast<Knob*> (child ("Cents"));
+    const float top = Knob::kTravelTop, bottom = (float) k->getHeight() - Knob::kTravelBottom, gap = (bottom - top) / 4;
+    auto at = [&] (int st) { return top + (24 - (float) st) / 48 * (bottom - top); };
+    auto st = [&] { return getp (p, "semitones"); };
+    auto ct = [&] { return getp (p, "cents"); };
+
+    // 1. five stops, 2. their ratio
+    for (auto [want, ratio] : { std::pair<int, double> { 24, 4.0 }, { 12, 2.0 }, { 0, 1.0 }, { -12, 0.5 }, { -24, 0.25 } })
     {
-        const float hold = r.nextFloat() * 24 - 12; float yy = k->capY() + hold; k->mouseDown (ev (k, yy));
-        apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
+        k->mouseDown (ev (k, at (want))); k->mouseUp (ev (k, at (want))); pump (30);
+        check (st() == want && ct() == 0 && p.pitchRatio() == ratio && k->capY() == at (want) && std::abs (field ("Destination frequency")->get() - 440 * ratio) < 1e-9, "stop " + juce::String (want) + ": exact ratio, destination and cap", juce::String (p.pitchRatio(), 4) + "x  " + juce::String (field ("Destination frequency")->get(), 1) + " Hz");
+    }
+
+    // 3. thousands of drags, slow and violent, with a different value in CENTS each time
+    int off = 0, moved = 0, notNearest = 0, lost = 0, wrongWay = 0, centsMoved = 0, moves = 0;
+    for (int round = 0; round < 300; ++round)
+    {
+        const float c = (float) (r.nextInt (2001) - 1000) / 10.0f; setp (p, "cents", c); const float was = ct(), hold = r.nextFloat() * 24 - 12; float yy = k->capY() + hold; const float before = st();
+        k->mouseDown (ev (k, yy)); if (st() != before) ++moved;
         for (int i = 0; i < 40; ++i)
         {
-            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 2.0f : round % 3 == 1 ? 12.0f : 120.0f), to = juce::jlimit (Knob::kTravelTop, (float) k->getHeight() - Knob::kTravelBottom, yy + step - hold) + hold;
-            const float was = k->capY(); k->mouseDrag (ev (k, to)); if (std::abs (to - yy) > 0.1f && std::abs (k->capY() - was) < 0.05f) ++dead; yy = to; ++moves;
-            apart = std::max (apart, (double) std::abs (k->capY() + hold - yy)); if (i % 4 == 0) pump (r.nextInt (25));
-            apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
+            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 3.0f : round % 3 == 1 ? 30.0f : 400.0f), old = st(); yy = juce::jlimit (-200.0f, 600.0f, yy + step); k->mouseDrag (ev (k, yy)); ++moves;
+            const float v = st(), place = yy - hold; float nearest = 0, best = 1e9f; for (int o = -24; o <= 24; o += 12) if (std::abs (place - at (o)) < best) { best = std::abs (place - at (o)); nearest = (float) o; }
+            if (std::fmod (v, 12.0f) != 0 || std::abs (v) > 24) ++off;
+            if (i > 0 && v != nearest && v != old) ++notNearest;
+            if (i > 0 && (v - old) * -step < 0) ++wrongWay;
+            if (ct() != was) ++centsMoved; if (k->capY() != at ((int) v)) ++lost;
+            if (i % 8 == 0) pump (r.nextInt (8));
         }
-        const bool wasZoomed = k->zoomed() || round % 3 == 0;
-        const double shouldBe = 24.0 - (yy - hold - Knob::kTravelTop) / (k->getHeight() - Knob::kTravelTop - Knob::kTravelBottom) * 48.0;
-        k->mouseUp (ev (k, yy)); pump (400);
-        if (! wasZoomed && std::abs (p.getShift() - shouldBe) > 0.006) ++dead;
-        if (std::abs (k->capY() - (Knob::kTravelTop + (24 - (float) p.getShift()) / 48 * ((float) k->getHeight() - Knob::kTravelTop - Knob::kTravelBottom))) > 0.05f) ++dead;
-        if (std::abs (p.getShift() * 100 - std::round (p.getShift() * 100)) > 0.02) ++notWhole;
+        const float last = st(); k->mouseUp (ev (k, yy)); if (st() != last) ++lost; pump (round % 10 == 0 ? 300 : 2); if (st() != last || k->capY() != at ((int) last)) ++lost;
     }
-    check (apart < 0.02, juce::String (moves) + " moves, slow to violent: pointer and cap never separate", "worst " + juce::String (apart, 3) + " px");
-    check (dead == 0, "every move counts, and the sound ends where the cap is", juce::String (dead)); check (notWhole == 0, "it always rests on a whole cent");
+    check (off == 0, juce::String (moves) + " drag moves: only -24, -12, 0, +12, +24", juce::String (off)); check (notNearest == 0, "it goes to the nearest octave"); check (wrongWay == 0, "up only raises, down only lowers");
+    check (moved == 0, "taking the cap does not move it"); check (lost == 0, "300 releases: value and cap stay where they were left", juce::String (lost)); check (centsMoved == 0, "the fader never touches the cents");
 
-    float y = 80; k->mouseDown (ev (k, y)); check (std::abs (k->capY() - 80) < 0.02f || std::abs (k->capY() - 80) <= 17, "press anywhere on the slot: the cap comes to the pointer");
-    k->mouseDrag (ev (k, -300)); pump (250); check (std::abs (p.getShift() - 24) < 1e-6, "pulled past the top: stops at +24", juce::String (p.getShift()));
-    k->mouseDrag (ev (k, 1500)); k->mouseUp (ev (k, 1500)); pump (300); check (std::abs (p.getShift() + 24) < 1e-6, "pulled past the bottom: stops at -24", juce::String (p.getShift()));
-    for (int i = 0; i < 5; ++i) { const float at = 30.0f + (float) i * 25; k->mouseDown (ev (k, at)); k->mouseUp (ev (k, at)); k->mouseDown (ev (k, at, 2)); k->mouseDoubleClick (ev (k, at, 2)); k->mouseDrag (ev (k, at + 2, 2)); k->mouseUp (ev (k, at, 2)); pump (320); check (std::abs (p.getShift()) < 1e-6, "double-click returns to 0", juce::String (p.getShift(), 4)); }
-    auto field = [&] (const char* t) { return dynamic_cast<ValueField*> (child (t)); };
-    auto zero = [&] { k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (450); };
-    auto pull = [&] (float from, int px, int msEach, bool look) { int skipped = 0; double last = p.getShift(); for (int i = 1; i <= std::abs (px); ++i) { k->mouseDrag (ev (k, from - (float) (px > 0 ? i : -i))); pump (msEach); if (look) { const double d = std::abs (p.getShift() - last); if (i > 7 && (d < 0.0005 || d > 0.0305)) ++skipped; last = p.getShift(); } } return skipped; };
-    const float top = Knob::kTravelTop, bottom = (float) k->getHeight() - Knob::kTravelBottom;
-    for (int msEach : { 15, 25, 40, 80, 150 })
-    {
-        zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); const int skipped = pull (c, 30, msEach, msEach > 20); const float under = std::abs (k->capY() - (c - 30)); pump (300);
-        check (k->zoomed() && std::abs (p.getShift() - 0.30) < 0.0111 && skipped == 0 && under < 0.05f, "slow, " + juce::String (1000 / msEach) + " px/s: 30 px are 30 cents, cap under the pointer", juce::String (p.getShift(), 3));
-        const double was = p.getShift(); k->mouseUp (ev (k, c - 30)); pump (500); check (std::abs (p.getShift() - was) < 0.0011 && ! k->zoomed(), "   let go: the value stays, the cap goes to its place", juce::String (p.getShift(), 3));
-    }
-    // the ends: wherever it starts, however slowly it goes, the end of the slot is the end of the range
-    for (double from : { 0.0, 7.0, -15.5, 22.0, -23.4 })
-        for (int dir : { 1, -1 })
-        {
-            zero(); field ("Ratio")->set (std::pow (2.0, from / 12)); pump (30); const float c = k->capY(), end = dir > 0 ? top : bottom; k->mouseDown (ev (k, c)); bool forward = true; double last = p.getShift(), before = 0;
-            for (float y1 = c; ; ) { y1 = dir > 0 ? std::max (end, y1 - 1) : std::min (end, y1 + 1); before = p.getShift(); k->mouseDrag (ev (k, y1)); pump (18); forward = forward && (p.getShift() - last) * dir > -0.0001; last = p.getShift(); if (y1 == end) break; }
-            pump (400); const double atEnd = p.getShift(); for (int i = 1; i < 30; ++i) k->mouseDrag (ev (k, end - (float) (dir * i * 3))); pump (300);
-            check (forward && atEnd == dir * 24 && p.getShift() == dir * 24, "slowly from " + juce::String (from, 1) + (dir > 0 ? " up" : " down") + ": the end is " + (dir > 0 ? "+24" : "-24") + ", and it stays there", juce::String (atEnd, 3) + " / " + juce::String (p.getShift(), 3));
-            k->mouseUp (ev (k, end)); pump (400);
-            if (k->capY() != end) check (false, "   the cap rests at the end");
-        }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 8; ++i) { k->mouseDrag (ev (k, c - (float) i * 8)); pump (8); } const bool wide = ! k->zoomed(); pump (480); const double there = p.getShift();
-        const bool in = k->zoomed(); pull (c - 64, -25, 40, false); pump (200); check (wide && in && std::abs (there - 64 * 48.0 / (bottom - top)) < 0.02 && std::abs (p.getShift() - there + 0.25) < 0.011, "quick to the area, stop, then 25 cents down in one gesture", juce::String (there, 2) + " > " + juce::String (p.getShift(), 2)); k->mouseUp (ev (k, c - 39)); pump (500); }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 17; ++i) { k->mouseDrag (ev (k, std::max (top, c - (float) i * 10))); pump (6); } k->mouseUp (ev (k, top)); pump (500); check (p.getShift() == 24, "one quick pull reaches +24", juce::String (p.getShift())); }
+    // slow, one pixel at a time, end to end and past the ends
+    setp (p, "cents", 0); setp (p, "semitones", -24); pump (30); { k->mouseDown (ev (k, bottom)); int changes = 0; bool half = true; float last = st(); for (float y1 = bottom; y1 > top - 80; y1 -= 1) { k->mouseDrag (ev (k, y1)); pump (3); if (st() != last) { ++changes; const float mid = (at ((int) last) + at ((int) st())) / 2; half = half && std::abs (y1 - mid) <= 1.01f && st() - last == 12; last = st(); } }
+        check (changes == 4 && half && st() == 24, "slow pull, bottom to top: four jumps, each half way between stops", juce::String (changes)); k->mouseUp (ev (k, top - 80)); pump (400); check (st() == 24, "released outside the fader: +24 stays"); }
 
-    // the wheel visits every cent
-    k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (320); int wrong = 0;
-    for (int i = 1; i <= 250; ++i) { juce::MouseWheelDetails w { 0, 0.1f, false, false, false }; k->mouseWheelMove (ev (k, 80), w); k->settle(); if (std::abs (p.getShift() - i * 0.01) > 0.0004) ++wrong; }
-    check (wrong == 0, "wheel: 250 notches, 250 cents, across two semitones", juce::String (p.getShift(), 3));
+    // CENTS on its own
+    int faderMoved = 0; for (int o : { -24, -12, 0, 12, 24 }) { setp (p, "semitones", (float) o); for (int i = 0; i < 230; ++i) { ck->keyPressed (juce::KeyPress (i < 115 ? juce::KeyPress::upKey : juce::KeyPress::downKey)); if (st() != o || k->capY() != at (o)) ++faderMoved; } ck->mouseDoubleClick (ev (ck, 0, 2));
+        for (float c : { -100.0f, 37.5f, 100.0f }) { setp (p, "cents", c); if (std::abs (p.pitchRatio() - std::pow (2.0, o / 12.0 + c / 1200.0)) > 1e-12 || st() != o) ++faderMoved; } setp (p, "cents", 0); }
+    check (faderMoved == 0, "CENTS over its whole range at each octave: the fader never moves, ratio = formula");
+    setp (p, "cents", 35); for (int i = 0; i < 5; ++i) { k->mouseDown (ev (k, at (12))); k->mouseUp (ev (k, at (12))); k->mouseDoubleClick (ev (k, at (12), 2)); k->mouseDrag (ev (k, at (24), 2)); } check (st() == 0 && ct() == 35, "double-click on the fader: 0, cents untouched", juce::String (st()) + " / " + juce::String (ct()));
+
+    // the jump back: old news from the host during and right after a drag
+    { setp (p, "semitones", 0); setp (p, "cents", 0); pump (30); std::atomic<bool> go { true }; k->mouseDown (ev (k, at (0))); k->mouseDrag (ev (k, at (12)));
+      std::thread host ([&] { while (go) { setp (p, "semitones", -24); juce::Thread::sleep (3); } }); bool cap = true; for (int i = 0; i < 40; ++i) { k->mouseDrag (ev (k, at (12) + (float) (i % 3))); pump (5); cap = cap && k->capY() == at (12); } go = false; host.join(); k->mouseUp (ev (k, at (12))); const float now = st(); pump (400);
+      check (cap && now == 12 && st() == 12 && k->capY() == at (12), "host insists on -24 during the drag: the hand wins and +12 stays", juce::String (st())); }
+    { k->mouseDown (ev (k, at (12))); k->mouseDrag (ev (k, at (24))); k->mouseUp (ev (k, at (24))); pump (15); setp (p, "semitones", -12); pump (400); check (st() == -12 && k->capY() == at (-12), "automation after the release is obeyed, nothing old writes over it", juce::String (st())); }
+    { int writes = 0; struct L : juce::AudioProcessorListener { int& n; L (int& x) : n (x) {} void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { ++n; } void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {} } l (writes); p.addListener (&l); for (int i = 0; i < 30; ++i) { ed->createComponentSnapshot (ed->getLocalBounds()); pump (10); } p.removeListener (&l); check (writes == 0, "drawing the window never writes a parameter"); }
+
+    // wheel and keys: an octave at a time
+    k->mouseDoubleClick (ev (k, 80, 2)); { juce::MouseWheelDetails w { 0, 0.23f, false, false, false }; juce::String t; for (int i = 0; i < 3; ++i) { k->mouseWheelMove (ev (k, 80), w); t << st() << " "; } w.deltaY = -0.23f; for (int i = 0; i < 5; ++i) { k->mouseWheelMove (ev (k, 80), w); t << st() << " "; } check (t == "12 24 24 12 0 -12 -24 -24 ", "wheel: one octave a notch", t); }
+    setp (p, "semitones", 7); k->keyPressed (juce::KeyPress (juce::KeyPress::upKey)); { const float a1 = st(); setp (p, "semitones", 7); k->keyPressed (juce::KeyPress (juce::KeyPress::downKey)); check (a1 == 12 && st() == 0, "from +7 (menu): up goes to +12, down to 0"); }
 
     // every other control, over its whole range
     for (auto [title, id] : { std::pair<const char*, const char*> { "Cents", "cents" }, { "Formant", "formant" }, { "Mix", "mix" } })
@@ -119,7 +118,7 @@ static void controls()
         if (round == 199) check (true, "200 random ratios and frequencies typed, all exact to 0.1 cent");
     }
     IntervalField* iv = nullptr; for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) iv = i;
-    bool all = true; for (int i = -24; i <= 24; ++i) { iv->set (i); all = all && std::abs (p.getShift() - i) < 1e-6; } check (all, "all 49 intervals of the menu");
+    setp (p, "cents", 12); bool all = true; for (int i = -24; i <= 24; ++i) { iv->set (i); all = all && getp (p, "semitones") == i && getp (p, "cents") == 12; } check (all, "all 49 intervals of the menu, cents untouched");
     pump (100); bool shut = true; for (auto& o : ge.open) shut = shut && o.second == 0;
     check (! ge.bad && shut, "host automation: every touch is opened and closed once"); 
 
@@ -184,7 +183,7 @@ static void sound()
             for (int m = 0; m < 4; ++m)
             {
                 PitchPillProcessor p; const int st = r.nextInt (49) - 24; const float cents = (float) r.nextInt (199) - 99; setp (p, "mode", (float) m); setp (p, "semitones", (float) st); setp (p, "cents", cents);
-                const double f = 300, want = f * std::pow (2, juce::jlimit (-24.0, 24.0, st + cents / 100.0) / 12); const int ch = r.nextBool() ? 1 : 2;
+                const double f = 300, want = f * std::pow (2, (st + cents / 100.0) / 12); const int ch = r.nextBool() ? 1 : 2;
                 auto o = run (p, sr, block, block == 1 ? 0.8 : 1.0, [=] (long t) { return 0.4f * (float) std::sin (2 * M_PI * f * (double) t / sr); }, {}, ch); std::vector<float> tail (o.end() - (long) (sr * 0.4), o.end());
                 float pk = 0; bool fin = true; for (float x : o) { fin = fin && std::isfinite (x); pk = std::max (pk, std::abs (x)); }
                 const double off = centsOff (tail, want, sr); ++n;
@@ -198,10 +197,11 @@ static void sound()
         check (std::abs (pk - 12000 - p.getLatencySamples()) <= 1, juce::String (mn[m]) + ": reported delay is the real one", juce::String (p.getLatencySamples() / 48.0, 1) + " ms, click lands " + juce::String (pk - 12000 - p.getLatencySamples()) + " samples off");
     }
     for (int m = 0; m < 4; ++m)
-    {   // fader swept end to end while a note sounds
-        PitchPillProcessor p; setp (p, "mode", (float) m); auto o = run (p, 48000, 256, 4.0, [] (long t) { return 0.4f * (float) std::sin (2 * M_PI * 220 * (double) t / 48000); }, [&] (double s) { p.holdShift (juce::jlimit (-24.0, 24.0, -24 + (s - 0.5) * 16)); });
-        double drop = 9, pk = 0; for (size_t i = 24000; i + 2400 < o.size(); i += 2400) { double e = 0; for (size_t j = i; j < i + 2400; ++j) { e += o[j] * o[j]; pk = std::max (pk, (double) std::abs (o[j])); } drop = std::min (drop, std::sqrt (e / 2400)); }
-        check (drop > 0.12 && pk < 0.95, juce::String (mn[m]) + ": fader swept from -24 to +24 while playing", "quietest 50 ms " + juce::String (20 * std::log10 (drop / 0.283), 1) + " dB, peak " + juce::String (pk, 2));
+    {   // the fader jumps between octaves while a note sounds: no clicks, no holes
+        const int path[] = { 0, 12, 24, 12, 0, -12, -24, 24, -24, 0 };
+        PitchPillProcessor p; setp (p, "mode", (float) m); auto o = run (p, 48000, 256, 5.0, [] (long t) { return 0.4f * (float) std::sin (2 * M_PI * 220 * (double) t / 48000); }, [&] (double s) { setp (p, "semitones", (float) path[juce::jlimit (0, 9, (int) (s / 0.5))]); });
+        double drop = 9, pk = 0, kink = 0; for (size_t i = 24000; i + 2400 < o.size(); i += 2400) { double e = 0; for (size_t j = i; j < i + 2400; ++j) { e += o[j] * o[j]; pk = std::max (pk, (double) std::abs (o[j])); kink = std::max (kink, (double) std::abs (o[j] - 2 * o[j - 1] + o[j - 2])); } drop = std::min (drop, std::sqrt (e / 2400)); }
+        check (drop > 0.12 && pk < 0.95 && kink < 0.06, juce::String (mn[m]) + ": octave jumps while playing", "quietest 50 ms " + juce::String (20 * std::log10 (drop / 0.283), 1) + " dB, peak " + juce::String (pk, 2) + ", sharpest bend " + juce::String (kink, 4));
     }
     {   PitchPillProcessor p; setp (p, "semitones", -12); auto o = run (p, 48000, 512, 1.0, [] (long) { return 0.0f; }); float pk = 0; for (float x : o) pk = std::max (pk, std::abs (x)); check (pk < 1e-6f, "silence in, silence out"); }
     for (int m = 0; m < 4; ++m)

@@ -137,7 +137,7 @@ namespace
 
 //============================== knob
 Knob::Knob (juce::RangedAudioParameter& p, float pixelsForFullRange, float wheelStep)
-    : param (p), attach (p, [this] (float v) { value = v; repaint(); }, nullptr), pixels (pixelsForFullRange), wheel (wheelStep)
+    : param (p), attach (p, [this] (float v) { parameterMoved (v); }, nullptr), pixels (pixelsForFullRange), wheel (wheelStep)
 {
     setWantsKeyboardFocus (true);
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
@@ -153,171 +153,97 @@ void Knob::set (float v, bool gesture)
     else attach.setValueAsCompleteGesture (v);
 }
 
-// The value follows the cap in about 40 ms: quick enough to feel solid, slow enough never to step
-void Knob::glideTo (double st)
-{
-    goal = juce::jlimit (-24.0, 24.0, st);
-    const double grid = juce::ModifierKeys::getCurrentModifiers().isShiftDown() ? 1000.0 : 100.0;
-    rest = std::round (goal * grid) / grid;
-    if (! open) { shown = fine.get(); fine.gesture (true); open = true; }
-    if (! isTimerRunning()) { lastMs = juce::Time::getMillisecondCounterHiRes(); startTimerHz (90); }
-}
-
+//------------------------------ the octave fader
 float Knob::yFor (double st) const
 {
     const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom;
     return y1 + (y0 - y1) * (float) ((st + 24.0) / 48.0);
 }
-double Knob::stFor (float y) const
+int Knob::octaveAt (float y) const
 {
-    const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
-    return juce::jlimit (-24.0, 24.0, (y1 - y) / (y1 - y0) * 48.0 - 24.0);
+    const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom;
+    return juce::jlimit (-2, 2, juce::roundToInt ((y1 - y) / (y1 - y0) * 4.0f - 2.0f)) * 12;
 }
-// Zoomed: about one cent a pixel around the place it was taken, then gathering pace, so that
-// the end of the slot is always exactly +24 or -24 and nothing is left to move beyond it
-double Knob::zoomedValue() const
-{
-    const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom, at = juce::jlimit (y0, y1, place);
-    const bool up = at < anchorY;
-    const double whole = up ? anchorY - y0 : y1 - anchorY, left = up ? 24.0 - anchorSt : anchorSt + 24.0;
-    const double d = std::abs (anchorY - at);
-    if (d <= 0.0) return anchorSt;
-    if (whole - d < 0.01) return up ? 24.0 : -24.0;
-    const double v = std::min (left, 0.01 * d + std::max (0.0, left - 0.01 * whole) * std::pow (d / whole, 5.0));
-    return anchorSt + (up ? v : -v);
-}
-float Knob::capY() const
-{
-    if (held && zoom) return juce::jlimit (kTravelTop, (float) getHeight() - kTravelBottom, place);
-    if (held) return juce::jlimit (kTravelTop, (float) getHeight() - kTravelBottom, place);
-    return yFor (open ? goal : fine.get()) + relax;
-}
+float Knob::capY() const { return yFor (held && chosen ? choice : juce::roundToInt (value)); }
 
-// From here on one pixel is one cent, around the value and the place where it is now
-void Knob::enterZoom()
+void Knob::choose (int st)
 {
-    zoom = true;
-    anchorSt = goal = std::round (goal * 100.0) / 100.0;
-    anchorY = place;
+    choice = st;
+    chosen = true;
+    attach.setValueAsPartOfGesture ((float) st);
     repaint();
 }
 
-// Less than 10 pixels in a quarter of a second
-bool Knob::stoodStill (double ms)
+// Every change of the parameter ends here: the hand, the menu, the host, a loaded project
+void Knob::parameterMoved (float v)
 {
-    if (std::abs (place - windowY) >= 10.0f) { windowY = place; windowMs = ms; }
-    return ms - windowMs > 250.0;
-}
-
-void Knob::timerCallback()
-{
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    const double step = now - lastMs;
-    shown += (rest - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, step) / 22.0));
-    lastMs = now;
-    if (held && ! zoom && stoodStill (now))
-    {
-        const bool fromStart = ! decided && firstMove != 0;
-        enterZoom();
-        if (fromStart) { anchorY = pressY; glideTo (zoomedValue()); }
-        decided = true;
-    }
-    if (relax != 0) { relax *= (float) std::exp (-juce::jlimit (1.0, 100.0, step) / 45.0); if (std::abs (relax) < 0.3f) relax = 0; }
-    const bool there = std::abs (rest - shown) < 0.0008 && relax == 0;
-    if (there) shown = rest;
-    fine.set (shown);
+    value = v;
+    // late news from the host while the fader is in the hand: the hand wins
+    if (fader && held && chosen && juce::roundToInt (v) != choice) attach.setValueAsPartOfGesture ((float) choice);
     repaint();
-    if (there && ! held) settle();
-}
-
-void Knob::settle()
-{
-    stopTimer();
-    if (! open) return;
-    if (fine.get() != rest) fine.set (rest);
-    goal = rest;
-    relax = 0;
-    zoom = false;
-    fine.gesture (false);
-    open = false;
 }
 
 void Knob::mouseDown (const juce::MouseEvent& e)
 {
-    if (fine.get)
+    held = true;
+    attach.beginGesture();
+    if (fader)
     {
-        relax = 0;
-        zoom = false;
+        chosen = false;
+        wheelSum = 0;
         const float y = capY();
-        held = true;
         const bool onCap = std::abs (e.position.y - y) <= kCapH * 0.5f + 2.0f;
-        grab = onCap ? e.position.y - y : 0.0f;          // taken by the cap: no jump. On the slot: it comes to the pointer
-        place = pressY = windowY = e.position.y - grab;
-        windowMs = juce::Time::getMillisecondCounterHiRes();
-        firstMove = 0;
-        decided = false;
-        flickMs = windowMs;
-        flickY = place;
-        glideTo (onCap ? (open ? goal : fine.get()) : stFor (e.position.y));
-        repaint();
+        grab = onCap ? e.position.y - y : 0.0f;          // taken by the cap: nothing moves yet. On the slot: it comes to the pointer
+        pressY = e.position.y;
+        if (! onCap) choose (octaveAt (e.position.y));
         return;
     }
     dragY = e.getScreenY();
     dragStart = value;
-    attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
 {
-    if (fine.get)
+    if (! held) return;
+    if (fader)
     {
-        if (! held) return;                       // the tail of a double-click
-        const double ms = juce::Time::getMillisecondCounterHiRes();
-        if (firstMove == 0) firstMove = ms;
-        place = e.position.y - grab;
-        if (! zoom && ! decided)
-        {   // 9 pixels within 90 ms is a quick hand; anything slower wants the cents
-            const bool quick = std::abs (place - pressY) >= 9.0f, late = ms - firstMove >= 90.0;
-            if (! quick && ! late && ! e.mods.isShiftDown()) { repaint(); return; }
-            decided = true;
-            if (! quick) { enterZoom(); anchorY = pressY; }         // the first pixels count too
-        }
-        if (! zoom && (e.mods.isShiftDown() || stoodStill (ms))) enterZoom();
-        // a clear flick while zoomed (40 pixels within 120 ms) goes back to the whole range
-        if (ms - flickMs > 120.0) { flickMs = ms; flickY = place; }
-        if (zoom && ! e.mods.isShiftDown() && std::abs (place - flickY) >= 40.0f) { zoom = false; windowY = place; windowMs = ms; }
-        glideTo (zoom ? zoomedValue() : stFor (place));
-        repaint();
+        if (chosen || std::abs (e.position.y - pressY) >= 3.0f) choose (octaveAt (e.position.y - grab));
         return;
     }
     const auto r = param.getNormalisableRange();
     const float k = (e.mods.isShiftDown() || e.mods.isCtrlDown()) ? 0.15f : 1.0f;
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * k, true);
 }
-void Knob::mouseUp (const juce::MouseEvent& e)
+void Knob::mouseUp (const juce::MouseEvent&)
 {
-    juce::ignoreUnused (e);
-    if (fine.get)
-    {
-        const float y = capY();
-        if (! zoom && held && firstMove != 0 && ! decided) { enterZoom(); anchorY = pressY; glideTo (zoomedValue()); }   // a tiny nudge
-        held = false;
-        if (zoom) { relax = 0; relax = y - capY(); zoom = false; if (! isTimerRunning()) glideTo (goal); }
-        else if (std::abs (rest - fine.get()) < 0.0005) settle();
-        repaint();
-    }
-    else attach.endGesture();
+    if (! held) return;
+    if (fader && chosen) attach.setValueAsPartOfGesture ((float) choice);     // what is left is what was picked
+    held = chosen = false;
+    attach.endGesture();
+    repaint();
 }
-void Knob::mouseDoubleClick (const juce::MouseEvent&)
+void Knob::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (fine.get) { held = zoom = false; relax = 0; glideTo (0); return; }
-    set (param.convertFrom0to1 (param.getDefaultValue()), false); }
+    mouseUp (e);
+    set (param.convertFrom0to1 (param.getDefaultValue()), false);
+}
+static float nextOctave (float from, float dir)
+{
+    return juce::jlimit (-24.0f, 24.0f, 12.0f * (dir > 0 ? std::floor (from / 12.0f) + 1.0f : std::ceil (from / 12.0f) - 1.0f));
+}
 void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     const float dir = w.deltaY > 0 ? 1.0f : (w.deltaY < 0 ? -1.0f : 0.0f);
-    if (fine.get)   // 1 cent a notch; Shift: a tenth; Ctrl/Cmd: a semitone
-    {
-        const double step = e.mods.isCommandDown() || e.mods.isCtrlDown() ? 1.0 : e.mods.isShiftDown() ? 0.001 : 0.01;
-        glideTo ((open ? goal : fine.get()) + dir * step);
+    if (dir == 0 || held) return;
+    if (fader)
+    {   // an octave a notch. A trackpad sends crumbs: gather them first
+        if (w.isSmooth || std::abs (w.deltaY) < 0.05f)
+        {
+            if (wheelSum * dir < 0) wheelSum = 0;
+            wheelSum += w.deltaY;
+            if (std::abs (wheelSum) < 0.4f) return;
+        }
+        wheelSum = 0;
+        set (nextOctave (value, dir), false);
         return;
     }
     // Shift: tenths, on the knobs that have them
@@ -326,22 +252,11 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
 }
 bool Knob::keyPressed (const juce::KeyPress& k)
 {
-    if (fine.get)
-    {
-        double step = 0;
-        const double unit = k.getModifiers().isShiftDown() ? 0.001 : 0.01;
-        if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) step = unit;
-        else if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) step = -unit;
-        else if (k.isKeyCode (juce::KeyPress::pageUpKey)) step = 1;
-        else if (k.isKeyCode (juce::KeyPress::pageDownKey)) step = -1;
-        else if (k.isKeyCode (juce::KeyPress::homeKey)) { glideTo (0); return true; }
-        else return false;
-        glideTo ((open ? goal : fine.get()) + step);
-        return true;
-    }
-    if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) { set (value + wheel, false); return true; }
-    if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) { set (value - wheel, false); return true; }
-    if (k.isKeyCode (juce::KeyPress::homeKey)) { set (param.convertFrom0to1 (param.getDefaultValue()), false); return true; }
+    float dir = 0;
+    if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey) || (fader && k.isKeyCode (juce::KeyPress::pageUpKey))) dir = 1;
+    if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey) || (fader && k.isKeyCode (juce::KeyPress::pageDownKey))) dir = -1;
+    if (dir != 0) { if (! held) set (fader ? nextOctave (value, dir) : value + dir * wheel, false); return true; }
+    if (k.isKeyCode (juce::KeyPress::homeKey)) { if (! held) set (param.convertFrom0to1 (param.getDefaultValue()), false); return true; }
     return false;
 }
 
@@ -442,7 +357,7 @@ void Knob::paintFader (juce::Graphics& g)
 
 void Knob::paint (juce::Graphics& g)
 {
-    if (fine.get) { paintFader (g); return; }
+    if (fader) { paintFader (g); return; }
     const auto b = getLocalBounds().toFloat();
     const auto c = b.getCentre();
     const float R = std::min (b.getWidth(), b.getHeight()) * 0.5f * 0.80f;
@@ -685,21 +600,14 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
       formantField ("Formant value", "Double-click to type"),
       mixField ("Mix value", "Double-click to type")
 {
-    semis.setFine ({ [this] { return proc.getShift(); },
-                     [this] (double st) { setTotalShift (st, false, false); },
-                     [this] (bool begins)
-                     {
-                         for (auto* id : { "semitones", "cents" })
-                             if (begins) proc.apvts.getParameter (id)->beginChangeGesture();
-                             else proc.apvts.getParameter (id)->endChangeGesture();
-                     } });
+    semis.setOctaveFader();
     interval.get = [this] { return (int) param ("semitones"); };
-    interval.set = [this] (int st) { setParam ("semitones", st); setParam ("cents", 0); };
+    interval.set = [this] (int st) { setParam ("semitones", st); };       // the cents stay as they are
     sourceField.get = [this] { return source(); };
     sourceField.set = [this] (double hz) { proc.apvts.state.setProperty ("sourceFreq", juce::jlimit (20.0, 20000.0, std::round (hz * 10) / 10), nullptr); };
-    destField.get = [this] { return source() * std::pow (2.0, proc.getShift() / 12.0); };
+    destField.get = [this] { return source() * proc.pitchRatio(); };
     destField.set = [this] (double hz) { setRatio (std::max (1.0, hz) / source()); };
-    ratioField.get = [this] { return std::pow (2.0, proc.getShift() / 12.0); };
+    ratioField.get = [this] { return proc.pitchRatio(); };
     ratioField.set = [this] (double r) { setRatio (r); };
     for (auto* f : { &sourceField, &destField, &ratioField }) { f->multiply = true; f->perPixel = 0.004; }
     ratioField.decimals = 4;
@@ -711,13 +619,12 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
         l.f.perPixel = l.k;
         l.f.decimals = l.d;
     }
-    semisField.get = [this] { return proc.getShift(); };
-    semisField.set = [this] (double v) { setTotalShift (v, false); };
-    semisField.perPixel = 0.01;
-    semisField.decimals = 2;
+    // whole semitones, typed. Dragging is the fader's job
+    semisField.perPixel = 0;
+    semisField.setMouseCursor (juce::MouseCursor::IBeamCursor);
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Quick drag: the whole range. Slow drag, or stop a moment: 1 cent a pixel. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
+    semis.setTooltip ("Five stops: two octaves up, one up, 0, one down, two down. Wheel or arrows: an octave. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
@@ -744,7 +651,7 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
-    // the fader takes the whole height: the longer it is, the finer every pixel
+    // the fader takes the whole height
     semis.setBounds (490, 48, 160, 350);
     semisValue = { 520, 402, 100, 32 };
     semisLabel = { 505, 436, 130, 25 };
@@ -766,7 +673,7 @@ void PitchPillEditor::resized()
     interval.setBounds (44, 218, 246, 28);
     sourceField.setBounds (44, 252, 80, 28);
     destField.setBounds (143, 252, 84, 28);
-    ratioField.setBounds (44, 285, 130, 28);
+    ratioField.setBounds (44, 285, 84, 28);
     semisField.setBounds (semisValue);
     centsField.setBounds (centsValue);
     formantField.setBounds (formantValue);
@@ -864,44 +771,31 @@ void PitchPillEditor::setParam (const char* id, double v)
     p->endChangeGesture();
 }
 
-// nearest: typed values read best as "-5 st +2 c". The knob counts up from the semitone instead: +7.99, +8.00
-void PitchPillEditor::setTotalShift (double st, bool nearest, bool gesture)
+void PitchPillEditor::setRatio (double r)
 {
-    st = std::round (juce::jlimit (-24.0, 24.0, st) * 1000.0) / 1000.0;
-    const double whole = nearest ? std::round (st) : std::trunc (st + (st < 0 ? -1.0e-6 : 1.0e-6));
-    proc.holdShift (st);
-    for (auto [id, v] : { std::pair<const char*, double> { "semitones", whole }, { "cents", (st - whole) * 100.0 } })
-    {
-        auto* p = proc.apvts.getParameter (id);
-        const auto& r = p->getNormalisableRange();
-        const float to = p->convertTo0to1 (r.snapToLegalValue (juce::jlimit (r.start, r.end, (float) v)));
-        if (gesture) p->beginChangeGesture();
-        if (std::abs (to - p->getValue()) > 1.0e-6f) p->setValueNotifyingHost (to);
-        if (gesture) p->endChangeGesture();
-    }
-    proc.releaseShift();
+    const double st = 12.0 * std::log2 (juce::jlimit (0.25, 4.0, r)), whole = std::round (st);
+    setParam ("semitones", whole);
+    setParam ("cents", (st - whole) * 100.0);
 }
 
 void PitchPillEditor::timerCallback()
 {
-    const double shift = proc.getShift();
-    screen.setReadout (shift, source(), (int) param ("semitones"));
+    const int st = proc.transposeSemitones();
+    screen.setReadout (st, proc.fineCents(), source());
     const float fo = proc.apvts.getRawParameterValue ("formant")->load();
     const auto s3 = (fo > 0.04f ? "+" : "") + juce::String (fo, 1);
     const auto s4 = juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("mix")->load())) + "%";
     const float ct = proc.apvts.getRawParameterValue ("cents")->load();
     const bool wholeCents = std::abs (ct - std::round (ct)) < 0.05f;
-    // the big number is the whole shift, cents included: +7, +7.01, +7.02 ...
-    const auto s1 = (shift > 0.0005 ? "+" : "") + (std::abs (shift - std::round (shift)) < 0.0005 ? juce::String (juce::roundToInt (shift)) : juce::String (shift, 2));
+    const auto s1 = (st > 0 ? "+" : "") + juce::String (st);
     const auto s2 = (ct > 0.04f ? "+" : "") + (wholeCents ? juce::String (juce::roundToInt (ct)) : juce::String (ct, 1));
-    if (std::abs (shift - shownShift) > 1.0e-6) { shownShift = shift; semis.repaint(); }
     // repaint only what has changed
     auto update = [this] (juce::String& shownText, const juce::String& now, juce::Rectangle<int> where) { if (shownText != now) { shownText = now; repaint (where); } };
     update (semisText, s1, semisValue);
     update (centsText, s2, centsValue);
     update (formantText, s3, formantValue);
     update (mixText, s4, mixValue);
-    const bool lit = std::abs (shift) > 0.001 || std::abs (fo) > 0.04f;
+    const bool lit = std::abs (proc.getShift()) > 0.0005 || std::abs (fo) > 0.04f;
     if (lit != ledLit) { ledLit = lit; repaint (getWidth() - 56, 8, 36, 36); }
     if (shownMode != (int) param ("mode")) { shownMode = (int) param ("mode"); repaint(); }
 }

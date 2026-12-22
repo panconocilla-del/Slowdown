@@ -4,10 +4,11 @@
 #include "PillScreen.h"
 
 // Matte plastic knob for one parameter. Drag up/down, Shift = fine, wheel, double-click = default.
-class Knob : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class Knob : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Knob (juce::RangedAudioParameter& p, float pixelsForFullRange, float wheelStep);
+    ~Knob() override { if (held) attach.endGesture(); }      // the window was closed in the middle of a drag
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -17,38 +18,23 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
-    // Drawn as a vertical console fader over both parameters. While it is held, the cap stays
-    // under the pointer, always. Quick moves cover the whole range. A slow start, a short
-    // stop or Shift zooms the scale in: one cent a pixel until it is let go.
-    struct Fine
-    {
-        std::function<double()> get;                 // semitones, with cents
-        std::function<void (double)> set;
-        std::function<void (bool)> gesture;          // true = begins
-    };
-    void setFine (Fine f) { fine = std::move (f); }
-    bool zoomed() const { return zoom; }
+    // Drawn as a vertical console fader with five stops: +24, +12, 0, -12, -24. It goes straight
+    // to the nearest one. Its place on screen is always read from the parameter: there is no
+    // second copy, no glide and no timer that could bring an old value back.
+    void setOctaveFader() { fader = true; }
     float capY() const;                              // centre of the cap, in this component
-    void settle();                                   // finish a glide at once
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
 
 private:
     void paintFader (juce::Graphics&);
-    Fine fine;
-    void timerCallback() override;
-    void glideTo (double st);
     float yFor (double st) const;
-    double stFor (float y) const;
-    double zoomedValue() const;
-    double goal = 0, rest = 0, shown = 0, lastMs = 0;
-    float grab = 0;                                  // where on the cap it was taken
-    float lastY = 0;
-    void enterZoom();
-    bool stoodStill (double ms);
-    bool held = false, open = false, zoom = false, decided = false;
-    double anchorSt = 0, firstMove = 0, windowMs = 0, flickMs = 0;
-    float anchorY = 0, place = 0, pressY = 0, windowY = 0, flickY = 0, relax = 0;
+    int octaveAt (float y) const;                    // the stop nearest to a height
+    void choose (int st);
+    void parameterMoved (float v);
+    bool fader = false, held = false, chosen = false;
+    int choice = 0;                                  // the stop picked in this drag
+    float grab = 0, pressY = 0, wheelSum = 0;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
@@ -115,7 +101,6 @@ class PitchPillEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit PitchPillEditor (PitchPillProcessor&);
-    ~PitchPillEditor() override { semis.settle(); }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -129,8 +114,7 @@ private:
     bool ledLit = false;
     double param (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
     void setParam (const char* id, double v);
-    void setTotalShift (double semitones, bool nearest = true, bool gesture = true);   // splits it into semitones and cents
-    void setRatio (double r) { setTotalShift (12.0 * std::log2 (juce::jlimit (0.25, 4.0, r))); }
+    void setRatio (double r);                        // a typed ratio or destination: the nearest semitone, and the rest in cents
     double source() const { return (double) proc.apvts.state.getProperty ("sourceFreq", 440.0); }
     PitchPillProcessor& proc;
     PillScreen screen;
@@ -141,7 +125,6 @@ private:
     juce::Rectangle<int> screenArea, semisLabel, centsLabel, formantLabel, mixLabel, modeLabel, keepLabel;
     juce::Rectangle<int> semisValue, centsValue, formantValue, mixValue, noteStrip;
     int shownMode = 0;
-    double shownShift = 0;
     juce::Image plateImg;
     juce::String semisText, centsText, formantText, mixText;
     juce::TooltipWindow tips { this, 600 };

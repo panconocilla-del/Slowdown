@@ -309,7 +309,7 @@ void PillScreen::paint (juce::Graphics& g)
     const float S = (float) LcdPanel::scaleFor (b, W, H);
 
     // readouts under the blister, in LCD segments' ink
-    const double ratio = std::pow (2.0, shift / 12.0);
+    const double ratio = std::pow (2.0, semis / 12.0 + cents / 1200.0);
     const double dst = src * ratio;
     g.setColour (kPal[0]);
     g.setFont (Fonts::mono (S * 7.0f));
@@ -321,9 +321,14 @@ void PillScreen::paint (juce::Graphics& g)
     g.drawText (">", area.getX() + S * 29, y2, S * 6, S * 8, juce::Justification::centred);
     g.drawText (hz (dst), area.getX() + S * 37, y2, S * 25, S * 8, juce::Justification::centredLeft);
     g.drawText ("HZ", area.getX() + S * 64, y2, S * 12, S * 8, juce::Justification::centredLeft);
-    g.drawText ("RATIO " + juce::String (ratio, 4), area.getX() + S * 4, area.getY() + S * 73, S * 50, S * 8, juce::Justification::centredLeft);
+    // ratio, semitones, cents. Two decimals say it all at the octaves; in between, four
+    const float y3 = area.getY() + S * 73;
+    const bool exact = std::abs (ratio * 100.0 - std::round (ratio * 100.0)) < 1.0e-6, whole = std::abs (cents - std::round (cents)) < 0.05;
+    g.drawText (juce::String (ratio, exact ? 2 : 4) + "x", area.getX() + S * 4, y3, S * 28, S * 8, juce::Justification::centredLeft);
+    g.drawText ((semis > 0 ? "+" : "") + juce::String (semis) + " ST", area.getX() + S * 35, y3, S * 24, S * 8, juce::Justification::centredLeft);
+    g.drawText ((cents > 0.04 ? "+" : "") + (whole ? juce::String (juce::roundToInt (cents)) : juce::String (cents, 1)) + " CT", area.getX() + S * 60, y3, S * 30, S * 8, juce::Justification::centredLeft);
     // dotted underline: these can be changed
-    for (auto r : { juce::Point<int> (4, 58), juce::Point<int> (4, 69), juce::Point<int> (37, 69), juce::Point<int> (21, 80) })
+    for (auto r : { juce::Point<int> (4, 58), juce::Point<int> (4, 69), juce::Point<int> (37, 69), juce::Point<int> (4, 80) })
         for (int i = 0; i < (r.y == 58 ? 40 : 11); ++i)
             g.fillRect (area.getX() + ((float) r.x + (float) i * 2) * S, area.getY() + (float) (r.y + 1) * S, S, S * 0.6f);
 

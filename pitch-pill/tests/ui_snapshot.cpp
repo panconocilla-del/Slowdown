@@ -6,7 +6,7 @@ int main()
     PitchPillProcessor proc;
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     struct S { int st; float c; int mode; const char* name; };
-    const S shots[] = { { 0, 0, 0, "0" }, { -12, 0, 0, "m12" }, { 7, 50, 1, "p7" }, { -24, 0, 1, "m24" } };
+    const S shots[] = { { 0, 0, 0, "0" }, { -12, 0, 0, "m12" }, { 12, 0, 1, "p12" }, { -12, -98.5f, 0, "mix" }, { 7, 50, 1, "p7" }, { -24, 0, 1, "m24" } };
     for (auto s : shots)
     {
         auto setp = [&] (const char* id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
@@ -25,30 +25,8 @@ int main()
     field ("Ratio").set (0.5); expect ("ratio 0.5", now(), -12, 0.001);
     field ("Ratio").set (9); expect ("ratio 9 stops at 4", now(), 24, 0.001);
     field ("Cents value").set (-12.3); expect ("cents typed", proc.apvts.getRawParameterValue ("cents")->load(), -12.3, 0.01);
-    for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) { i->set (7); expect ("interval: fifth", now(), 7, 0.001); }
-    // the big knob rolls through the cents into the next semitone, both ways
-    for (double from : { 7.95, -0.05, -7.95 })
-    {
-        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
-        field ("Ratio").set (std::pow (2.0, from / 12)); double last = now(); bool even = true; juce::String trail;
-        for (int i = 0; i < 10; ++i)
-        {
-            k->keyPressed (juce::KeyPress (juce::KeyPress::upKey));
-            k->settle();
-            even = even && std::abs (now() - last - 0.01) < 1e-4; last = now();
-            trail << (int) proc.apvts.getRawParameterValue ("semitones")->load() << "/" << juce::String (proc.apvts.getRawParameterValue ("cents")->load(), 0) << " ";
-        }
-        std::printf ("1 cent steps: %s %s\n", trail.toRawUTF8(), even ? "OK" : "FAIL");
-    }
-    {   // a picture of the zoomed scale
-        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
-        field ("Ratio").set (std::pow (2.0, 7.0 / 12)); const float y = k->capY();
-        auto ev = [&] (float yy) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 87.0f, yy }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, k, k, juce::Time::getCurrentTime(), { 87.0f, y }, juce::Time::getCurrentTime(), 1, true); };
-        k->mouseDown (ev (y)); for (int i = 1; i <= 24; ++i) { k->mouseDrag (ev (y + (float) i)); juce::MessageManager::getInstance()->runDispatchLoopUntil (35); }
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f); juce::File f ("/tmp/zoom.png"); f.deleteFile(); { juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
-        k->mouseUp (ev (y + 24)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
-    }
+    auto setp0 = [&] { field ("Cents value").set (0); };
+    for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) { setp0(); i->set (7); expect ("interval: fifth", now(), 7, 0.001); }
     // interference: a short sequence with one burst in it
     for (int i = 0; i < 24; ++i)
     {
