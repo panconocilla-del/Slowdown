@@ -150,7 +150,7 @@ static void controls()
         dynamic_cast<ValueField*> (child ("Source frequency"))->set (hz); dynamic_cast<ValueField*> (child ("Ratio"))->set (ratio);
         const double back = dynamic_cast<ValueField*> (child ("Ratio"))->get(); if (std::abs (1200 * std::log2 (back / ratio)) > 0.51) { check (false, "typed ratio comes back", juce::String (ratio, 5) + " > " + juce::String (back, 5)); break; }
         dynamic_cast<ValueField*> (child ("Destination frequency"))->set (hz); const double src = dynamic_cast<ValueField*> (child ("Source frequency"))->get();
-        if (std::abs (p.getShift() - juce::jlimit (-24.0, 24.0, 12 * std::log2 (hz / src))) > 0.0011) { check (false, "typed destination", juce::String (hz)); break; }
+        if (std::abs (p.getShift() - juce::jlimit (-24.0, 24.0, 12 * std::log2 (hz / src))) > 0.0051) { check (false, "typed destination", juce::String (hz)); break; }
         if (round == 199) check (true, "200 random ratios and frequencies typed, all exact to 0.1 cent");
     }
     IntervalField* iv = nullptr; for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) iv = i;

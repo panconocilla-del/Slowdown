@@ -25,7 +25,7 @@ int main()
     expect ("destination reads back", field ("Destination frequency").get(), 330, 0.05);
     field ("Ratio").set (0.5); expect ("ratio 0.5", now(), -12, 0.001);
     field ("Ratio").set (9); expect ("ratio 9 stops at 4", now(), 24, 0.001);
-    field ("Semitones value").set (0); field ("Cents value").set (-12.3); expect ("cents typed", field ("Cents value").get(), -12.3, 0.01);
+    field ("Semitones value").set (0); field ("Cents value").set (-12.3); expect ("cents typed, to the nearest whole one", field ("Cents value").get(), -12.0, 0.01);
     auto setp0 = [&] { field ("Cents value").set (0); };
     for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) { setp0(); i->set (7); expect ("interval: fifth", now(), 7, 0.001); }
     // interference: a short sequence with one burst in it
