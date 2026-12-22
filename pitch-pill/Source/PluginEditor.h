@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "PillScreen.h"
+#include "HandSpeed.h"
 
 // Matte plastic knob for one parameter. Drag up/down, Shift = fine, wheel, double-click = default.
 class Knob : public juce::Component, public juce::SettableTooltipClient
@@ -18,7 +19,7 @@ public:
     float getValue() const { return value; }
 
     // Fine mode, drawn as a vertical console fader: it runs through every cent, over both parameters.
-    // Moved slowly, one pixel is one cent; the faster the hand, the longer the stride.
+    // See HandSpeed: slow is one cent a pixel, a normal pace carries the cap along with the mouse.
     struct Fine
     {
         std::function<double()> get;                 // semitones, with cents
@@ -26,7 +27,6 @@ public:
         std::function<void (bool)> gesture;          // true = begins
     };
     void setFine (Fine f) { fine = std::move (f); }
-    static double stride (double pixels);            // cents for one mouse movement
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 78.0f, kCapH = 42.0f, kTravelTop = 26.0f, kTravelBottom = 26.0f;
 
@@ -34,6 +34,8 @@ private:
     void paintFader (juce::Graphics&);
     Fine fine;
     double fineNow = 0;
+    HandSpeed hand;
+    juce::int64 lastMs = 0;
     int lastY = 0;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;

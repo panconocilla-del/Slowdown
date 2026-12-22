@@ -35,6 +35,27 @@ namespace
         }
     }
 
+    // Years of fingers: the marker has flaked off in places. Drawn over the letters, in the tape's colour
+    void rubbed (juce::Graphics& g, juce::Rectangle<float> r, int seed)
+    {
+        juce::Random rng (seed * 31 + 7);
+        juce::Graphics::ScopedSaveState st (g);
+        g.reduceClipRegion (r.toNearestInt());
+        const juce::Colour paper (0xfff0e8d0);
+        for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 19.0f); ++i)
+        {
+            const float s = 0.5f + rng.nextFloat() * rng.nextFloat() * 2.0f;
+            g.setColour (paper.withAlpha (0.55f + rng.nextFloat() * 0.45f));
+            g.fillEllipse (r.getX() + rng.nextFloat() * r.getWidth(), r.getY() + rng.nextFloat() * r.getHeight(), s * (0.8f + rng.nextFloat()), s);
+        }
+        for (int i = 0; i < 2 + (int) (r.getWidth() / 45.0f); ++i)
+        {
+            const float x = r.getX() + rng.nextFloat() * r.getWidth(), y = r.getY() + rng.nextFloat() * r.getHeight(), l = 6 + rng.nextFloat() * 16;
+            g.setColour (paper.withAlpha (0.85f));
+            g.drawLine (x, y, x + l, y + (rng.nextFloat() - 0.6f) * 7, 0.5f + rng.nextFloat() * 0.6f);
+        }
+    }
+
     // Console tape: a torn strip of masking tape, labelled with a marker like the channels of a mixer
     void tape (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, float size, int seed, juce::Justification j = juce::Justification::centred)
     {
@@ -64,10 +85,24 @@ namespace
             g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colour (0xffb5a677)).withAlpha (0.16f));
             g.drawLine (x, r.getY(), x + (rng.nextFloat() - 0.5f) * 3, r.getBottom(), 0.8f);
         }
+        {   // a stain and a grubby edge
+            const float sx = r.getX() + rng.nextFloat() * r.getWidth(), sr = r.getHeight() * (0.5f + rng.nextFloat() * 0.5f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff9a7440).withAlpha (0.26f), sx, r.getBottom(), juce::Colour (0x009a7440), sx + sr, r.getBottom(), true));
+            g.fillEllipse (sx - sr, r.getBottom() - sr, sr * 2, sr * 2);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6d5330).withAlpha (0.24f), r.getX(), 0, juce::Colour (0x006d5330), r.getX() + 12, 0, false));
+            g.fillRect (r);
+            const float fx = r.getX() + r.getWidth() * (0.2f + 0.6f * rng.nextFloat());      // a fold across the strip
+            g.setColour (juce::Colour (0xff8d7a52).withAlpha (0.4f));
+            g.drawLine (fx, r.getY(), fx + 4, r.getBottom(), 0.8f);
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+            g.drawLine (fx + 1, r.getY(), fx + 5, r.getBottom(), 0.8f);
+        }
         g.restoreState();
+        if (text.isEmpty()) return;
         g.setColour (juce::Colour (0xff17131c));
         g.setFont (Fonts::marker (size));
         g.drawFittedText (text, r.reduced (5, 0).toNearestInt(), j, 1, 0.75f);
+        rubbed (g, r.reduced (5, 2), seed);
     }
 
     void screw (juce::Graphics& g, juce::Point<float> c, float r, float a)
@@ -118,17 +153,18 @@ void Knob::set (float v, bool gesture)
     else attach.setValueAsCompleteGesture (v);
 }
 
-double Knob::stride (double px)
-{
-    const double a = std::abs (px);
-    return px * juce::jlimit (1.0, 14.0, 1.0 + (a - 3.0) * 0.35);
-}
-
 void Knob::mouseDown (const juce::MouseEvent& e)
 {
     dragY = lastY = e.getScreenY();
     dragStart = value;
-    if (fine.get) { fineNow = fine.get(); fine.gesture (true); }
+    if (fine.get)
+    {
+        fineNow = fine.get();
+        hand.reset();
+        lastMs = e.eventTime.toMilliseconds();
+        e.source.enableUnboundedMouseMovement (true, false);   // never runs out of screen
+        fine.gesture (true);
+    }
     else attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
@@ -137,7 +173,10 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     {
         const double px = lastY - e.getScreenY();
         lastY = e.getScreenY();
-        const double cents = e.mods.isShiftDown() ? px * 0.1 : stride (px);
+        const auto ms = e.eventTime.toMilliseconds();
+        const double moved = hand.cents (px, (double) (ms - lastMs));
+        lastMs = ms;
+        const double cents = e.mods.isShiftDown() ? px * 0.1 : moved;
         fineNow = juce::jlimit (-24.0, 24.0, fineNow + cents / 100.0);
         fine.set (e.mods.isCommandDown() || e.mods.isCtrlDown() ? std::round (fineNow) : fineNow);
         return;
@@ -146,9 +185,9 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     const float k = (e.mods.isShiftDown() || e.mods.isCtrlDown()) ? 0.15f : 1.0f;
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * k, true);
 }
-void Knob::mouseUp (const juce::MouseEvent&)
+void Knob::mouseUp (const juce::MouseEvent& e)
 {
-    if (fine.get) fine.gesture (false);
+    if (fine.get) { e.source.enableUnboundedMouseMovement (false); fine.gesture (false); }
     else attach.endGesture();
 }
 void Knob::mouseDoubleClick (const juce::MouseEvent&)
@@ -414,12 +453,13 @@ void SlideSwitch::paint (juce::Graphics& g)
     // names on a strip of tape; the one in use is circled with the marker
     const auto strip = b.withTrimmedTop (3).withTrimmedBottom (1);
     tape (g, strip, {}, 10.0f, 40 + (int) positions.size());
-    g.setFont (Fonts::marker (positions.size() > 3 ? 16.5f : 20.0f));
+    g.setFont (Fonts::marker (positions.size() > 3 ? 14.5f : 16.5f));
     for (int i = 0; i < (int) positions.size(); ++i)
     {
         const auto cell = strip.withWidth (strip.getWidth() / n).translated (strip.getWidth() / n * (float) i, 0);
         g.setColour (juce::Colour (0xff17131c).withAlpha (i == current ? 1.0f : 0.78f));
         g.drawFittedText (positions[(size_t) i].label, cell.reduced (positions.size() > 3 ? 2.0f : 0.0f, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        rubbed (g, cell.reduced (2, 2), 60 + i + 10 * (int) positions.size());
         if (i == current) { g.setColour (juce::Colour (0xffd0342c)); g.fillRoundedRectangle (cell.getX() + 4, cell.getBottom() - 4.0f, cell.getWidth() - 8, 2.2f, 1.1f); }
     }
     if (hasKeyboardFocus (false)) { g.setColour (ink); g.drawRoundedRectangle (slot.expanded (3), 8.0f, 2.0f); }
@@ -781,14 +821,14 @@ void PitchPillEditor::paint (juce::Graphics& g)
     valueWindow (g, formantValue.toFloat(), formantText, 15.5f);
     valueWindow (g, centsValue.toFloat(), centsText, 15.5f);
     valueWindow (g, mixValue.toFloat(), mixText, 15.5f);
-    tape (g, semisLabel.toFloat(), "SEMITONES", 24.0f, 21);
-    tape (g, formantLabel.toFloat(), "FORMANT", 22.0f, 39);
-    tape (g, keepLabel.toFloat(), "KEEP VOICE", 21.0f, 51);
-    tape (g, centsLabel.toFloat(), "CENTS", 22.0f, 27);
-    tape (g, mixLabel.toFloat(), "MIX", 22.0f, 45);
-    tape (g, modeLabel.toFloat(), "MODE", 22.0f, 33);
+    tape (g, semisLabel.toFloat(), "SEMITONES", 20.5f, 21);
+    tape (g, formantLabel.toFloat(), "FORMANT", 19.0f, 39);
+    tape (g, keepLabel.toFloat(), "KEEP VOICE", 18.0f, 51);
+    tape (g, centsLabel.toFloat(), "CENTS", 19.0f, 27);
+    tape (g, mixLabel.toFloat(), "MIX", 19.0f, 45);
+    tape (g, modeLabel.toFloat(), "MODE", 19.0f, 33);
 
     // a longer strip under the screen: what the chosen mode is for
     static const char* const notes[] = { "FAST:  voice, bass, leads", "HQ:  chords, full mixes", "LIVE:  sing or play through it", "DRUM:  beats, percussion" };
-    tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 27.0f, 77);
+    tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 22.5f, 77);
 }
