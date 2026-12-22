@@ -403,30 +403,6 @@ void Knob::paintFader (juce::Graphics& g)
     g.setGradientFill (hole);
     g.fillRoundedRectangle (slot, 2.5f);
 
-    if (held && zoom)
-    {   // the same slot, now in cents: a mark every 5, numbers every 50
-        const juce::Colour red (0xffb01e2c);
-        const int now = juce::roundToInt (anchorSt * 100.0);
-        for (int c = now - 160; c <= now + 160; ++c)
-        {
-            const float y = anchorY - (float) (c - anchorSt * 100.0);
-            if (c % 5 != 0 || y < y0 - 8 || y > y1 + 8 || std::abs (c) > 2400) continue;
-            const bool semitone = c % 100 == 0, half = c % 50 == 0;
-            const float len = semitone ? 13.0f : half ? 11.0f : (c % 10 == 0 ? 8.0f : 5.0f);
-            g.setColour (red.withAlpha (half ? 1.0f : 0.75f));
-            g.fillRect (cx - 31 - len, y - (semitone ? 1.0f : 0.5f), len, semitone ? 2.0f : 1.0f);
-            g.fillRect (cx + 31, y - (semitone ? 1.0f : 0.5f), len, semitone ? 2.0f : 1.0f);
-            if (half)
-            {
-                g.setFont (Fonts::mono (11.5f));
-                g.drawText ((c > 0 ? "+" : "") + juce::String (c / 100.0, 2), juce::Rectangle<float> (cx + 45, y - 8, 46, 16), juce::Justification::centredLeft, false);
-            }
-        }
-        g.setFont (Fonts::marker (15.0f));
-        g.setColour (red);
-        g.drawText ("CENTS", juce::Rectangle<float> (0, y0 - 4, cx - 48, 18), juce::Justification::centredLeft, false);
-    }
-    else
     // printed scale: a mark every semitone, numbers at the octaves
     for (int st = -24; st <= 24; ++st)
     {
@@ -728,7 +704,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.decimals = 2;
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Quick drag: the whole range. Slow drag, or stop a moment: zooms in, 1 cent a pixel. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
+    semis.setTooltip ("Quick drag: the whole range. Slow drag, or stop a moment: 1 cent a pixel. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
