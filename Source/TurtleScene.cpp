@@ -10,7 +10,7 @@ TurtleScene::TurtleScene()
 {
     setOpaque (true);
     lastMs = juce::Time::getMillisecondCounterHiRes();
-    startTimerHz (40);
+    startTimerHz (60);
 
 }
 
@@ -308,7 +308,7 @@ void TurtleScene::step (float dt)
 void TurtleScene::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
-    const float dt = (float) std::min (0.05, (now - lastMs) / 1000.0);
+    const float dt = (float) std::min (0.1, (now - lastMs) / 1000.0);
     lastMs = now;
     step (dt);
     repaint();
@@ -317,36 +317,23 @@ void TurtleScene::timerCallback()
 void TurtleScene::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds();
-    const int scale = std::max (1, std::min (b.getWidth() / W, b.getHeight() / H));
-    const int sw = W * scale, sh = H * scale;
-    if (! scaled.isValid() || scaled.getWidth() != sw || scaled.getHeight() != sh)
-        scaled = juce::Image (juce::Image::RGB, sw, sh, false);
-
-    {
-        juce::Image::BitmapData bd (scaled, juce::Image::BitmapData::writeOnly);
-        for (int y = 0; y < sh; ++y)
-        {
-            const int row = y / scale, push = noise.rowShift (row);
-            for (int x = 0; x < sw; ++x)
-                bd.setPixelColour (x, y, kPal[pix[(size_t) (row * W + juce::jlimit (0, W - 1, x / scale - push))]]);
-        }
-    }
-
+    const auto box = LcdPanel::areaFor (b, W, H);
+    const int scale = LcdPanel::scaleFor (b, W, H), ox = box.getX(), oy = box.getY(), sw = box.getWidth();
     g.fillAll (kPal[3]);
-    const int ox = (b.getWidth() - sw) / 2, oy = (b.getHeight() - sh) / 2;
-    g.drawImageAt (scaled, ox, oy);
-
+    panel.drawPixels (g, box, pix.data(), W, H, kPal, noise);
 
     static const char* labels[] = { "ZZZ...", "CHILL", "WALK", "RUN!", "TURBO!!" };
     g.setColour (kPal[0]);
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), (float) scale * 5.0f, juce::Font::bold));
     g.drawText (labels[(int) mood], ox + scale * 3, oy + scale * 2, sw / 2, scale * 7, juce::Justification::topLeft);
 
-    const auto area = juce::Rectangle<float> ((float) ox, (float) oy, (float) sw, (float) sh);
+    const auto area = box.toFloat();
     const float S = (float) scale;
 
     noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 
+    panel.drawStatic (g, b, [&] (juce::Graphics& g)
+    {
     // the gaps between LCD pixels
     g.setColour (kPal[0].withAlpha (0.07f));
     for (int x = 1; x < W; ++x) g.fillRect (area.getX() + (float) x * S, area.getY(), 1.0f, area.getHeight());
@@ -367,4 +354,5 @@ void TurtleScene::paint (juce::Graphics& g)
     glare.closeSubPath();
     g.setColour (juce::Colours::white.withAlpha (0.06f));
     g.fillPath (glare);
+    });
 }

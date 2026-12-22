@@ -425,15 +425,10 @@ void PitchPillEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (on ? 0.6f : 0.2f)); g.fillEllipse (led.getX() + 3, led.getY() + 2, 4, 3);
     if (on) { g.setColour (ledOn.withAlpha (0.3f)); g.fillEllipse (led.expanded (5)); }
 
-    // screen bezel
-    const auto sa = screenArea.toFloat();
-    g.setColour (juce::Colours::white.withAlpha (0.35f));
-    g.drawRoundedRectangle (sa.translated (0, 1.5f), 10.0f, 1.5f);
-    g.setColour (bezel);
-    g.fillRoundedRectangle (sa, 10.0f);
-    juce::ColourGradient bz (juce::Colour (0xff140f12), sa.getX(), sa.getY(), juce::Colour (0x00140f12), sa.getX(), sa.getY() + 18, false);
-    g.setGradientFill (bz);
-    g.fillRoundedRectangle (sa, 10.0f);
+    // the frame of REEL-X Speed's screen: same 3D render, cut to this size (2x image)
+    static const juce::Image frame = juce::ImageCache::getFromMemory (BinaryData::bezel_png, BinaryData::bezel_pngSize);
+    g.setOpacity (1.0f);
+    g.drawImage (frame, screenArea.toFloat());
 
     // the same sticker as REEL-X Speed (2x image drawn at half size)
     static const juce::Image sticker = juce::ImageCache::getFromMemory (BinaryData::sticker_png, BinaryData::sticker_pngSize);

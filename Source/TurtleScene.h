@@ -2,6 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include "LcdNoise.h"
+#include "LcdPanel.h"
 #include <algorithm>
 #include <vector>
 
@@ -39,7 +40,7 @@ private:
     struct Part { int kind; float x, y, vx, vy, life, life0 = 1, ph = 0; };
 
     std::array<uint8_t, W * H> pix {};
-    juce::Image scaled;
+    LcdPanel panel;
     float speed = 1.0f, scroll = 0, phase = 0, t = 0, blink = 0;
     double lastMs = 0;
     std::vector<Part> parts;

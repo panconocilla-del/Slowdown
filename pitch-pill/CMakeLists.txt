@@ -33,7 +33,7 @@ juce_add_plugin(PitchPill
     VST3_CATEGORIES Fx "Pitch Shift"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-juce_add_binary_data(PitchPillAssets SOURCES Assets/sticker.png)
+juce_add_binary_data(PitchPillAssets SOURCES Assets/sticker.png Assets/bezel.png)
 
 set(PILL_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PillScreen.cpp)
 target_sources(PitchPill PRIVATE ${PILL_SOURCES})
