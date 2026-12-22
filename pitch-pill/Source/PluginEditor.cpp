@@ -185,8 +185,35 @@ void Knob::parameterMoved (float v)
     repaint();
 }
 
+// The scale beside the slot: number, or either row of ticks, a finger's width around each octave.
+// The strip where the cap runs is left alone
+int Knob::markAt (juce::Point<float> p) const
+{
+    if (role != fader || std::abs (p.x - (float) getWidth() * 0.5f) < kCapW * 0.5f + 1.0f) return kNoMark;
+    for (int st = -24; st <= 24; st += 12)
+        if (std::abs (p.y - yFor (st)) <= 14.0f) return st;
+    return kNoMark;
+}
+void Knob::mouseMove (const juce::MouseEvent& e)
+{
+    const int now = markAt (e.position);
+    if (now == hot) return;
+    hot = now;
+    setMouseCursor (hot == kNoMark ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::PointingHandCursor);
+    repaint();
+}
+void Knob::mouseExit (const juce::MouseEvent&) { if (hot != kNoMark) { hot = kNoMark; repaint(); } }
+
 void Knob::mouseDown (const juce::MouseEvent& e)
 {
+    if (role == fader && onTouch) onTouch();
+    onMark = false;
+    if (const int mark = markAt (e.position); mark != kNoMark)
+    {   // straight to it, exactly. It is a button, not the start of a drag
+        onMark = true;
+        set ((float) mark, false);
+        return;
+    }
     held = true;
     chosen = false;
     fine = e.mods.isShiftDown();
@@ -225,6 +252,7 @@ void Knob::mouseUp (const juce::MouseEvent&)
 }
 void Knob::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (onMark) return;                              // two quick clicks on a mark are still that mark
     mouseUp (e);
     if (role == cents) set ((float) PitchPillProcessor::split (value).semitones, false);     // no cents, same semitone
     else set (param.convertFrom0to1 (param.getDefaultValue()), false);
@@ -235,6 +263,7 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
     if (dir == 0 || held) return;
     if (role != plain)      // a cent a notch. Shift: a tenth. Ctrl/Cmd: a semitone
     {
+        if (role == fader && onTouch) onTouch();
         set (value + dir * (e.mods.isCtrlDown() || e.mods.isCommandDown() ? 1.0f : e.mods.isShiftDown() ? 0.001f : 0.01f), false);
         return;
     }
@@ -338,6 +367,12 @@ void Knob::paintFader (juce::Graphics& g)
         if (octave)
         {
             g.setFont (Fonts::mono (13.0f));
+            if (st == hot)
+            {   // a stroke of the red marker: this can be pressed
+                g.setColour (juce::Colour (0xffd0342c));
+                g.fillRoundedRectangle (cx + 47, y + 7.5f, st == 0 ? 9.0f : 25.0f, 2.2f, 1.1f);
+                g.setColour (ink);
+            }
             g.drawText ((st > 0 ? "+" : "") + juce::String (st), juce::Rectangle<float> (cx + 47, y - 8, 34, 16), juce::Justification::centredLeft, false);
         }
     }
@@ -596,6 +631,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
       mixField ("Mix value", "Double-click to type")
 {
     semis.setRole (Knob::fader);
+    semis.onTouch = [this] { screen.showHint(); };
     cents.setRole (Knob::cents);
     interval.get = [this] { return juce::roundToInt (proc.getShift()); };
     interval.set = [this] (int st) { setParam ("pitch", st); };
@@ -626,14 +662,14 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: tenths. Double-click: no cents");
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("The whole pitch, -24 to +24. Shift: a cent a pixel. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
+    semis.setTooltip ("The whole pitch, -24 to +24. Click a printed number to go exactly there. Shift: a cent a pixel. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
     keepSwitch.setTitle ("Keep voice");
     formant.setTooltip ("Voice character: down = bigger, deeper; up = smaller, thinner. The note does not move");
     mix.setTooltip ("Balance between the original and the shifted sound");
-    modeSwitch.setTooltip ("LIVE: 25 ms, to sing through it (60 with formants).  FAST: 60 ms, voice, bass and leads.  HQ: 160 ms, chords and full mixes.  DRUM: 50 ms, beats and percussion");
+    modeSwitch.setTooltip ("LIVE: 25 ms, to sing through it, KEEP VOICE included.  FAST: 60 ms, voice, bass and leads, smoothest KEEP VOICE.  HQ: 132 ms, chords and full mixes.  DRUM: 50 ms, beats and percussion");
     keepSwitch.setTooltip ("ON: the voice keeps its natural character when the note moves (no chipmunk)");
     addAndMakeVisible (formant);
     addAndMakeVisible (mix);

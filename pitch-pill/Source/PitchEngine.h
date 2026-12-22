@@ -1,6 +1,8 @@
 #pragma once
 #include <signalsmith-stretch/signalsmith-stretch.h>
 #include "TimeShifter.h"
+#include "VoiceFilter.h"
+#include "ChordShifter.h"
 #include <array>
 #include <vector>
 #include <cmath>
@@ -11,9 +13,10 @@
 
     LIVE and FAST: TimeShifter. It keeps the waveform whole, so a voice or a bass stays
       full and clean even two octaves down. FORMANT and KEEP VOICE are a second step that
-      only reshapes the tone (Signalsmith Stretch with no transposition).
-    HQ: Signalsmith Stretch (MIT licence) with long blocks, for chords and full mixes.
-    DRUM: the same with short blocks, so every hit lands on time and stays tight.
+      only reshapes the tone. In LIVE it is VoiceFilter, which adds no delay at all; in FAST
+      a spectral one (Signalsmith Stretch with no transposition), smoother and 35 ms later.
+    HQ: HqShifter, for chords and full mixes.
+    DRUM: Signalsmith Stretch (MIT licence) with short blocks, so every hit lands on time.
 
     Everything is created up front, so nothing allocates on the audio thread. The dry
     signal is delayed to match, so MIX never phases.
@@ -30,11 +33,12 @@ public:
         maxLen = std::max (64, maxBlock);
         time.prepare (sr, channels, 0.025, 0.028, 0.010);
         tone.configure (channels, (int) (sr * 0.035), (int) (sr * 0.035 / 8));
-        full.configure (channels, (int) (sr * 0.16), (int) (sr * 0.16 / 8));
+        voice.prepare (sr, channels, time.latency());
+        chords.set (ratio(), std::pow (2.0, formant / 12.0), keepVoice);
+        chords.prepare (sr, channels, maxLen);
         shortBlocks.configure (channels, (int) (sr * 0.05), (int) (sr * 0.05 / 8));
         shortBlocks.reset();
         tone.reset();
-        full.reset();
         for (auto* v : { &work, &wet }) v->assign ((size_t) channels, std::vector<float> ((size_t) maxLen, 0.0f));
         in.assign ((size_t) channels, nullptr);
         out.assign ((size_t) channels, nullptr);
@@ -45,7 +49,6 @@ public:
         mode = std::clamp (newMode, 0, 3);
         time.setRatio (ratio());
         time.snapRatio();
-        levelNow = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
         fadeIn = 1.0f;
         mixNow = mix;
         shaped = shaping() ? 1.0f : 0.0f;
@@ -58,9 +61,10 @@ public:
         newMode = std::clamp (newMode, 0, 3);
         if (newMode != mode)
         {
-            if (newMode == hq) full.reset();
+            if (newMode == hq) chords.reset();
             else if (newMode == drum) shortBlocks.reset();
-            else if (mode == hq || mode == drum) { time.reset(); tone.reset(); }
+            else if (mode == hq || mode == drum) { time.reset(); tone.reset(); voice.reset(); }
+            else if (newMode == fast) tone.reset();
             mode = newMode;
             fadeIn = 0.0f;
         }
@@ -93,9 +97,14 @@ public:
                 out[(size_t) c] = wet[(size_t) c].data();
             }
 
-            if (mode == hq || mode == drum)
+            if (mode == hq)
             {
-                auto& s = mode == hq ? full : shortBlocks;
+                chords.set (ratio(), std::pow (2.0, formant / 12.0), keepVoice);
+                chords.process (in.data(), out.data(), len);
+            }
+            else if (mode == drum)
+            {
+                auto& s = shortBlocks;
                 s.setTransposeFactor ((float) ratio());
                 s.setFormantFactor ((float) std::pow (2.0, formant / 12.0), keepVoice);
                 s.process (in.data(), len, out.data(), len);
@@ -103,6 +112,23 @@ public:
                 const auto g = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
                 const float k = (float) (1.0 - std::exp (-1.0 / (0.01 * sr)));      // an octave jump must not step the level
                 for (int i = 0; i < len; ++i) { levelNow += (g - levelNow) * k; for (auto& w : wet) w[(size_t) i] *= levelNow; }
+            }
+            else if (mode == live)
+            {
+                const float want = shaping() ? 1.0f : 0.0f;
+                const bool busy = want > 0.0f || shaped > 0.0f;      // it settles first, then it fades in
+                voice.feed (in.data(), channels, len);
+                time.setRatio (ratio());
+                time.process (in.data(), channels, len);
+                for (int c = 0; c < channels; ++c) std::copy_n (work[(size_t) c].begin(), len, wet[(size_t) c].begin());
+                const double shape = std::pow (2.0, formant / 12.0) * (keepVoice ? 1.0 : ratio());
+                if (busy) voice.process (out.data(), channels, len, time, ratio(), shape); else voice.skip (len);
+                if (busy)
+                    for (int i = 0; i < len; ++i)
+                    {
+                        if (want < shaped || voice.ready()) shaped += std::clamp (want - shaped, -fadeStep, fadeStep);
+                        for (int c = 0; c < channels; ++c) { float& y = wet[(size_t) c][(size_t) i]; y = y * shaped + work[(size_t) c][(size_t) i] * (1.0f - shaped); }
+                    }
             }
             else
             {
@@ -138,12 +164,12 @@ public:
         }
     }
 
-    // LIVE 25 ms (60 with formants), FAST 60 ms, DRUM 50 ms, HQ 160 ms
+    // LIVE 25 ms, formants or not. FAST 60 ms, DRUM 50 ms, HQ 131 ms
     int latency() const
     {
-        if (mode == hq) return full.inputLatency() + full.outputLatency();
+        if (mode == hq) return chords.latency();
         if (mode == drum) return shortBlocks.inputLatency() + shortBlocks.outputLatency();
-        if (mode == live && ! shaping()) return time.latency();
+        if (mode == live) return time.latency();
         return time.latency() + tone.inputLatency() + tone.outputLatency();
     }
 
@@ -154,7 +180,9 @@ private:
     float get (const std::vector<float>& r, int offset) const { return r[(size_t) ((at + offset + size) % size)]; }
 
     TimeShifter time;
-    signalsmith::stretch::SignalsmithStretch<float> tone, full, shortBlocks;
+    signalsmith::stretch::SignalsmithStretch<float> tone, shortBlocks;
+    VoiceFilter voice;
+    HqShifter chords;
     std::vector<std::vector<float>> work, wet, dry, plain;
     std::vector<float*> in, out;
     double sr = 48000, shift = 0, formant = 0;

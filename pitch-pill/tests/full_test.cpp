@@ -38,7 +38,7 @@ static void controls()
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     auto child = [&] (const char* t) { for (auto* c : ed->getChildren()) if (c->getTitle() == t) return c; std::abort(); };
     auto* k = dynamic_cast<Knob*> (child ("Semitones"));
-    auto ev = [&] (juce::Component* c, float y, int clicks = 1, int mods = 0) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 20.0f, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods), 0, 0, 0, 0, 0, c, c, juce::Time::getCurrentTime(), { 20.0f, y }, juce::Time::getCurrentTime(), clicks, true); };
+    auto ev = [&] (juce::Component* c, float y, int clicks = 1, int mods = 0) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 80.0f, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods), 0, 0, 0, 0, 0, c, c, juce::Time::getCurrentTime(), { 80.0f, y }, juce::Time::getCurrentTime(), clicks, true); };
     juce::Random r (4);
 
     auto field = [&] (const char* t) { return dynamic_cast<ValueField*> (child (t)); };
@@ -89,6 +89,13 @@ static void controls()
     { field ("Semitones value")->set (7.98); ck->mouseDown (sv (ck, 40)); bool good = true; for (int i = 1; i <= 30; ++i) { ck->mouseDrag (sv (ck, 40 - (float) i)); good = good && std::abs (st() - 7.98 - i * 0.01) < 1e-6 && agree(); } ck->mouseUp (sv (ck, 10)); pump (300); check (good && std::abs (st() - 8.28) < 1e-6, "CENTS dragged 30 px from 7.98: 8.28, nothing added twice", juce::String (st(), 3)); }
     field ("Semitones value")->set (-8.98); cf->set (-20); { const double a1 = st(); field ("Semitones value")->set (-8.98); ck->mouseDoubleClick (ev (ck, 0, 2)); check (std::abs (a1 + 8.2) < 1e-9 && st() == -8, "typed cents and double-click on CENTS", juce::String (a1, 2) + ", " + juce::String (st(), 2)); }
     for (int i = 0; i < 5; ++i) { k->mouseDown (ev (k, 60)); k->mouseDrag (ev (k, 70)); k->mouseUp (ev (k, 70)); k->mouseDoubleClick (ev (k, 70, 2)); k->mouseDrag (ev (k, 90, 2)); } check (st() == 0 && std::abs (k->capY() - at (0)) < 0.001f, "double-click on the fader: exactly 0, in the centre");
+
+    // the printed marks: exact, from anywhere, and never in the way of the cap
+    { auto evx = [&] (float x, float y, int clicks = 1) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { x, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0, k, k, juce::Time::getCurrentTime(), { x, y }, juce::Time::getCurrentTime(), clicks, clicks == 1); };
+      bool exact = true, stays = true, slot = true; const float cx = (float) k->getWidth() / 2; auto* sc = [&]() -> PillScreen* { for (auto* c : ed->getChildren()) if (auto* q = dynamic_cast<PillScreen*> (c)) return q; return nullptr; }();
+      for (int round = 0; round < 200; ++round) for (int m : { 12, -24, 0, 24, -12 }) { field ("Semitones value")->set (r.nextDouble() * 48 - 24); const float x = r.nextBool() ? cx + 50 + r.nextFloat() * 28 : cx - 32 - r.nextFloat() * 40, y = at (m) + (r.nextFloat() - 0.5f) * 26; k->mouseDown (evx (x, y)); k->mouseDrag (evx (x, y + 9)); k->mouseUp (evx (x, y + 9)); if (round % 7 == 0) { k->mouseDown (evx (x, y, 2)); k->mouseUp (evx (x, y, 2)); k->mouseDoubleClick (evx (x, y, 2)); } exact = exact && st() == m && cf->get() == 0 && p.pitchRatio() == std::pow (2.0, m / 12); }
+      pump (300); stays = st() == -12; for (float dx : { -26.0f, 0.0f, 26.0f }) slot = slot && k->markAt ({ cx + dx, at (12) }) == Knob::kNoMark;
+      check (exact && stays && slot, "1000 clicks on the printed marks: exact, and the slot itself is free"); check (sc->hintShown(), "using the fader shows the hint"); pump (3400); check (! sc->hintShown(), "the hint goes away by itself"); }
 
     // Shift on the way: a cent a pixel, no jump when pressed or let go
     { const int sh = juce::ModifierKeys::shiftModifier; float y = k->capY(); k->mouseDown (ev (k, y)); y -= 50; k->mouseDrag (ev (k, y)); const double a0 = st(); k->mouseDrag (ev (k, y, 1, sh)); const double a1 = st(); y -= 20; k->mouseDrag (ev (k, y, 1, sh)); const double a2 = st(); k->mouseDrag (ev (k, y)); const double a3 = st(); y -= 10; k->mouseDrag (ev (k, y)); const double a4 = st(); k->mouseUp (ev (k, y)); pump (300);

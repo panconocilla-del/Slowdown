@@ -53,6 +53,8 @@ public:
     void setRatio (double r) { target = r; }
     void snapRatio() { now = target; }
     int latency() const { return delay; }
+    // the sound being shifted (all channels, filtered as it is read), samples away from the moment now coming out
+    float heard (double away) const { return read (mono, (double) (writePos - 1 - delay) + away); }
 
     void process (float* const* io, int numCh, int n)
     {

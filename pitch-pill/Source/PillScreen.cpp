@@ -186,6 +186,7 @@ void PillScreen::step (float dt)
 {
     t += dt;
     noise.step (dt, H);
+    hintLeft = std::max (0.0f, hintLeft - dt);
 
     const double a = std::min (24.0, std::abs (shift));
     const int halves = (int) std::floor (a + 1e-6);
@@ -331,6 +332,17 @@ void PillScreen::paint (juce::Graphics& g)
     for (auto r : { juce::Point<int> (4, 58), juce::Point<int> (4, 69), juce::Point<int> (37, 69), juce::Point<int> (4, 80) })
         for (int i = 0; i < (r.y == 58 ? 40 : 11); ++i)
             g.fillRect (area.getX() + ((float) r.x + (float) i * 2) * S, area.getY() + (float) (r.y + 1) * S, S, S * 0.6f);
+
+    if (hintLeft > 0)
+    {   // dark strip with light letters, over the foil's lower edge: no capsule and no number is under it
+        const float a = std::min (1.0f, hintLeft / 0.4f);
+        const juce::Rectangle<float> r (area.getX() + S * 3, area.getY() + S * 38, S * 138, S * 8);
+        g.setColour (kPal[0].withAlpha (a));
+        g.fillRect (r);
+        g.setColour (kPal[3].withAlpha (a));
+        g.setFont (Fonts::mono (S * 5.6f));
+        g.drawText (juce::String::fromUTF8 ("RUEDA = 1 CENT  \xc2\xb7  DOBLE CLIC = 0"), r, juce::Justification::centred, false);
+    }
 
     noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 

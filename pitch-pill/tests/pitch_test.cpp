@@ -62,7 +62,7 @@ int main()
         for (long i = 12000; i < 23000; ++i) err = std::max (err, (double) std::abs (o[(size_t) i] - sine (i - l)));
         std::snprintf (n, 96, "%s mix 0%%: difference with the delayed input", names[m]); check (err < 1e-5, n, err, 0);
     }
-    for (int m : { 0, 1 })
+    for (int m : { 0, 1, 2 })
     {
         double c[3]; int k = 0;
         for (auto cfg : { std::pair<double, bool> { 0, false }, { 0, true }, { 5, true } })

@@ -25,6 +25,11 @@ public:
     enum Role { plain, fader, cents };
     void setRole (Role r) { role = r; }
     float capY() const;                              // centre of the cap, in this component
+    int markAt (juce::Point<float> p) const;         // the printed octave under a point (-24..24), or kNoMark
+    static constexpr int kNoMark = 99;
+    std::function<void()> onTouch;                   // the fader was used: a chance to show how it is tuned
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
 
@@ -35,7 +40,8 @@ private:
     void choose (double st, bool tenths);
     void parameterMoved (float v);
     Role role = plain;
-    bool held = false, chosen = false, fine = false;
+    bool held = false, chosen = false, fine = false, onMark = false;
+    int hot = kNoMark;                               // the mark under the pointer
     double choice = 0;                               // the last pitch picked in this drag
     float from = 0, grab = 0;                                  // from the cap to the pointer, kept for the whole drag
     void set (float v, bool gesture);
