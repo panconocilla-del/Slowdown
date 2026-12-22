@@ -6,11 +6,11 @@ int main()
     PitchPillProcessor proc;
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     struct S { int st; float c; int mode; const char* name; };
-    const S shots[] = { { 0, 0, 0, "0" }, { -12, 0, 0, "m12" }, { 12, 0, 1, "p12" }, { -12, -98.5f, 0, "mix" }, { 7, 50, 1, "p7" }, { -24, 0, 1, "m24" } };
+    const S shots[] = { { 0, 0, 0, "0" }, { -12, 0, 0, "m12" }, { 12, 0, 1, "p12" }, { -8, -98.0f, 0, "mix" }, { 7, 50, 1, "p7" }, { -24, 0, 1, "m24" } };
     for (auto s : shots)
     {
         auto setp = [&] (const char* id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
-        setp ("semitones", (float) s.st); setp ("cents", s.c); setp ("mode", (float) s.mode); setp ("formant", s.st == -12 ? -4.5f : 0.0f); setp ("keepvoice", s.st == -12 ? 1.0f : 0.0f); setp ("mix", s.st == -12 ? 65.0f : 100.0f);
+        setp ("pitch", (float) s.st + s.c / 100); setp ("mode", (float) s.mode); setp ("formant", s.st == -12 ? -4.5f : 0.0f); setp ("keepvoice", s.st == -12 ? 1.0f : 0.0f); setp ("mix", s.st == -12 ? 65.0f : 100.0f);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (2600);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds());
         juce::File f (juce::String ("/tmp/pill_") + s.name + ".png"); f.deleteFile();
@@ -24,7 +24,7 @@ int main()
     expect ("destination reads back", field ("Destination frequency").get(), 330, 0.05);
     field ("Ratio").set (0.5); expect ("ratio 0.5", now(), -12, 0.001);
     field ("Ratio").set (9); expect ("ratio 9 stops at 4", now(), 24, 0.001);
-    field ("Cents value").set (-12.3); expect ("cents typed", proc.apvts.getRawParameterValue ("cents")->load(), -12.3, 0.01);
+    field ("Semitones value").set (0); field ("Cents value").set (-12.3); expect ("cents typed", field ("Cents value").get(), -12.3, 0.01);
     auto setp0 = [&] { field ("Cents value").set (0); };
     for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) { setp0(); i->set (7); expect ("interval: fifth", now(), 7, 0.001); }
     // interference: a short sequence with one burst in it

@@ -4,10 +4,9 @@
 static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
-    l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "semitones", 1 }, "Semitones", -24, 24, 0,
-        juce::AudioParameterIntAttributes().withLabel ("st")));
-    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "cents", 1 }, "Cents",
-        juce::NormalisableRange<float> (-100.0f, 100.0f, 0.1f), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("c")));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "pitch", 1 }, "Pitch",
+        juce::NormalisableRange<float> (-24.0f, 24.0f, 0.001f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("st").withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2); })));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode", 1 }, "Mode",
         juce::StringArray { "Fast", "HQ", "Live", "Drum" }, 0));
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "formant", 1 }, "Formant",
@@ -24,8 +23,7 @@ PitchPillProcessor::PitchPillProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PITCHPILL", makeLayout())
 {
-    semis = apvts.getRawParameterValue ("semitones");
-    cents = apvts.getRawParameterValue ("cents");
+    pitch = apvts.getRawParameterValue ("pitch");
     mode = apvts.getRawParameterValue ("mode");
     formant = apvts.getRawParameterValue ("formant");
     keepVoice = apvts.getRawParameterValue ("keepvoice");
@@ -76,7 +74,19 @@ void PitchPillProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            // projects from before kept semitones and cents apart: add them up, once
+            auto old = [&] (const char* id) { auto* e = xml->getChildByAttribute ("id", id); const double v = e != nullptr ? e->getDoubleAttribute ("value") : 0.0; if (e != nullptr) xml->removeChildElement (e, true); return v; };
+            const bool before = xml->getChildByAttribute ("id", "semitones") != nullptr || xml->getChildByAttribute ("id", "cents") != nullptr;
+            const double total = old ("semitones") + old ("cents") / 100.0;
+            if (before && xml->getChildByAttribute ("id", "pitch") == nullptr)
+            {
+                auto* e = xml->createNewChildElement ("PARAM");
+                e->setAttribute ("id", "pitch");
+                e->setAttribute ("value", juce::jlimit (-24.0, 24.0, total));
+            }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PitchPillProcessor(); }

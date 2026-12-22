@@ -309,11 +309,11 @@ void PillScreen::paint (juce::Graphics& g)
     const float S = (float) LcdPanel::scaleFor (b, W, H);
 
     // readouts under the blister, in LCD segments' ink
-    const double ratio = std::pow (2.0, semis / 12.0 + cents / 1200.0);
+    const double ratio = std::pow (2.0, shift / 12.0);
     const double dst = src * ratio;
     g.setColour (kPal[0]);
     g.setFont (Fonts::mono (S * 7.0f));
-    g.drawText (intervalName (semis).toUpperCase(), area.getX() + S * 4, area.getY() + S * 50, area.getWidth() - S * 20, S * 9, juce::Justification::centredLeft);
+    g.drawText (intervalName (juce::roundToInt (shift)).toUpperCase(), area.getX() + S * 4, area.getY() + S * 50, area.getWidth() - S * 20, S * 9, juce::Justification::centredLeft);
     g.setFont (Fonts::mono (S * 5.6f));
     auto hz = [] (double v) { return juce::String (v, v < 1000 ? 1 : 0); };
     const float y2 = area.getY() + S * 62;

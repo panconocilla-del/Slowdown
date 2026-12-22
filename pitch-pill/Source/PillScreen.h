@@ -16,7 +16,8 @@ class PillScreen : public juce::Component, private juce::Timer
 {
 public:
     PillScreen();
-    void setReadout (int wholeSemis, double fineCents, double sourceHz) { semis = wholeSemis; cents = fineCents; src = sourceHz; shift = semis + cents / 100.0; }
+    // total: the pitch. The other two are the same number, split for reading
+    void setReadout (double total, int wholeSemis, double fineCents, double sourceHz) { shift = total; semis = wholeSemis; cents = fineCents; src = sourceHz; }
     void paint (juce::Graphics&) override;
     void triggerNoise() { noise.trigger (H); }
 

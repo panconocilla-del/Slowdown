@@ -28,16 +28,21 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    // The only two values the pitch is made of. Neither is ever worked out from the other.
-    int transposeSemitones() const { return juce::roundToInt (semis->load()); }     // the fader
-    double fineCents() const { return (double) cents->load(); }                     // the CENTS knob
-    double getShift() const { return transposeSemitones() + fineCents() / 100.0; }
-    double pitchRatio() const { return std::pow (2.0, transposeSemitones() / 12.0 + fineCents() / 1200.0); }
+    // One value holds the whole pitch: the parameter "pitch", in semitones, -24 to +24.
+    // The fader, CENTS, the screen and the sound all read it. Semitones and cents are only
+    // two ways of writing it down: -8.98 is -8 semitones and -98 cents.
+    double getShift() const { return std::round ((double) pitch->load() * 1000.0) / 1000.0; }
+    double pitchRatio() const { return std::pow (2.0, getShift() / 12.0); }
+    struct Parts { int semitones; double cents; };
+    static Parts split (double total)
+    {
+        const int thousandths = juce::roundToInt (total * 1000.0);
+        return { thousandths / 1000, (thousandths % 1000) / 10.0 };      // both cut towards zero, so they share the sign
+    }
 
 private:
     PitchEngine engine;
-    std::atomic<float>* semis = nullptr;
-    std::atomic<float>* cents = nullptr;
+    std::atomic<float>* pitch = nullptr;
     std::atomic<float>* mode = nullptr;
     std::atomic<float>* formant = nullptr;
     std::atomic<float>* keepVoice = nullptr;

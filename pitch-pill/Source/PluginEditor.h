@@ -18,10 +18,12 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
-    // Drawn as a vertical console fader with five stops: +24, +12, 0, -12, -24. It goes straight
-    // to the nearest one. Its place on screen is always read from the parameter: there is no
-    // second copy, no glide and no timer that could bring an old value back.
-    void setOctaveFader() { fader = true; }
+    // Two controls show the same parameter, the whole pitch:
+    //   fader: a vertical console fader, -24 to +24, continuous. The cap is always drawn where
+    //          the value is, on one scale, so there is nothing for it to spring back to.
+    //   cents: a knob without end stops. It turns the pitch a cent at a time and points at the cents.
+    enum Role { plain, fader, cents };
+    void setRole (Role r) { role = r; }
     float capY() const;                              // centre of the cap, in this component
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
@@ -29,12 +31,13 @@ public:
 private:
     void paintFader (juce::Graphics&);
     float yFor (double st) const;
-    int octaveAt (float y) const;                    // the stop nearest to a height
-    void choose (int st);
+    double stFor (float y) const;
+    void choose (double st, bool tenths);
     void parameterMoved (float v);
-    bool fader = false, held = false, chosen = false;
-    int choice = 0;                                  // the stop picked in this drag
-    float grab = 0, pressY = 0, wheelSum = 0;
+    Role role = plain;
+    bool held = false, chosen = false, fine = false;
+    double choice = 0;                               // the last pitch picked in this drag
+    float from = 0, grab = 0;                                  // from the cap to the pointer, kept for the whole drag
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
@@ -114,7 +117,7 @@ private:
     bool ledLit = false;
     double param (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
     void setParam (const char* id, double v);
-    void setRatio (double r);                        // a typed ratio or destination: the nearest semitone, and the rest in cents
+    void setRatio (double r) { setParam ("pitch", 12.0 * std::log2 (juce::jlimit (0.25, 4.0, r))); }
     double source() const { return (double) proc.apvts.state.getProperty ("sourceFreq", 440.0); }
     PitchPillProcessor& proc;
     PillScreen screen;
