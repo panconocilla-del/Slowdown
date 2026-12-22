@@ -169,7 +169,9 @@ void Knob::follow (double pixels, double seconds)
     speed = speed * kept + std::abs (pixels) * (seconds > 1.0e-4 ? (1.0 - kept) / seconds : 1.0 / window);
     const double slow = juce::jlimit (0.0, 1.0, (kQuick - speed) / (kQuick - kSlow));
     const double full = 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom), moved = pixels * full;
-    double part = moved * std::pow (kSlowCent * 0.01 / full, slow);
+    // a screen draws 60 times a second: more cents than that and some would go by unseen
+    const double cents = juce::jmin (kSlowCent, 38.0 / juce::jmax (1.0, speed));
+    double part = moved * std::pow (cents * 0.01 / full, slow);
     if (slow > 0)
     {   // and never more than one cent at once with a slow hand, however seldom the mouse reports
         const double most = 0.01 * std::pow (1000.0, juce::jmax (0.0, 1.0 - slow / 0.8));
