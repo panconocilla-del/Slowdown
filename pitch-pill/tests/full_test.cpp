@@ -23,39 +23,6 @@ static double centsOff (const std::vector<float>& x, double want, double sr)
     return at;
 }
 
-//---------------------------------------------------------------- the hand on the fader
-static void hand()
-{
-    const double full = 4800.0 / 130;
-    std::map<double, std::array<double, 3>> byRate;
-    for (double hz : { 60.0, 125.0, 250.0, 500.0, 1000.0 })
-        for (int k = 0; k < 3; ++k)
-        {
-            const double pxs = std::array<double, 3> { 8, 60, 300 }[(size_t) k], px = 100;
-            HandSpeed h; double total = 0, sent = 0, lastMs = 0; bool every = true;
-            for (int i = 1; sent < px; ++i)
-            {
-                const double ms = i * 1000.0 / hz, to = std::floor (pxs * ms / 1000 + 1e-9);
-                if (to <= sent) continue;
-                const double c = h.cents (to - sent, ms - lastMs, full);
-                every = every && c >= (to - sent) * 0.999; total += c; sent = to; lastMs = ms;
-            }
-            byRate[hz][(size_t) k] = total;
-            check (every, "every pixel moves it: " + juce::String (hz, 0) + " Hz mouse, " + juce::String (pxs, 0) + " px/s", "100 px = " + juce::String (total / 100, 2) + " st");
-        }
-    for (int k = 0; k < 3; ++k)
-    {
-        double lo = 1e9, hi = 0; for (auto& r : byRate) { lo = std::min (lo, r.second[(size_t) k]); hi = std::max (hi, r.second[(size_t) k]); }
-        check (hi / lo < 1.35, juce::String ("same feel with any mouse: ") + (k == 0 ? "slow" : k == 1 ? "normal" : "fast"), juce::String (lo / 100, 2) + " to " + juce::String (hi / 100, 2) + " st");
-    }
-    check (byRate[125][0] > 500, "a slow steady pull of 100 px is never stuck (over 5 st)", juce::String (byRate[125][0] / 100, 2) + " st");
-    check (byRate[125][0] < byRate[125][1] && byRate[125][1] < byRate[125][2], "faster hand, longer way");
-    HandSpeed h; for (int i = 0; i < 80; ++i) h.cents (1, 50, full);
-    check (std::abs (h.cents (1, 400, full) - 1) < 1e-9, "after a pause: 1 cent a pixel again");
-    for (int i = 0; i < 80; ++i) h.cents (1, 100, full);
-    check (std::abs (h.cents (-1, 100, full) + 1) < 1e-9, "turning back: 1 cent a pixel again");
-}
-
 //---------------------------------------------------------------- controls
 struct Gestures : juce::AudioProcessorListener
 {
@@ -74,27 +41,33 @@ static void controls()
     auto ev = [&] (juce::Component* c, float y, int clicks = 1, int mods = 0) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 20.0f, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods), 0, 0, 0, 0, 0, c, c, juce::Time::getCurrentTime(), { 20.0f, y }, juce::Time::getCurrentTime(), clicks, true); };
     juce::Random r (4);
 
-    int stuck = 0, notWhole = 0;
-    for (int round = 0; round < 25; ++round)
+    // the promise: the cap and the pointer never come apart, whatever the speed, the direction or the mouse
+    double apart = 0; int moves = 0, notWhole = 0, dead = 0;
+    for (int round = 0; round < 60; ++round)
     {
-        float y = 80; k->mouseDown (ev (k, y));
-        const int dir = r.nextBool() ? 1 : -1, wait = 1 + r.nextInt (30);
-        for (int i = 0; i < 25; ++i)
+        const float hold = r.nextFloat() * 24 - 12; float yy = k->capY() + hold; k->mouseDown (ev (k, yy));
+        apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
+        for (int i = 0; i < 40; ++i)
         {
-            const double was = p.getShift(); y -= (float) dir; k->mouseDrag (ev (k, y)); pump (wait + 12);
-            if (std::abs (was) < 23.9 && std::abs (p.getShift() - was) < 0.0005) ++stuck;
+            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 2.0f : round % 3 == 1 ? 12.0f : 60.0f), to = juce::jlimit (Knob::kTravelTop, (float) k->getHeight() - Knob::kTravelBottom, yy + step - hold) + hold;
+            const float was = k->capY(); k->mouseDrag (ev (k, to)); if (std::abs (to - yy) > 0.1f && std::abs (k->capY() - was) < 0.05f) ++dead; yy = to; ++moves;
+            apart = std::max (apart, (double) std::abs (k->capY() + hold - yy)); if (i % 4 == 0) pump (r.nextInt (25));
+            apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
         }
-        k->mouseUp (ev (k, y)); pump (220);
+        const double shouldBe = 24.0 - (yy - hold - Knob::kTravelTop) / (k->getHeight() - Knob::kTravelTop - Knob::kTravelBottom) * 48.0;
+        k->mouseUp (ev (k, yy)); pump (400);
+        if (std::abs (p.getShift() - shouldBe) > 0.006) ++dead;
         if (std::abs (p.getShift() * 100 - std::round (p.getShift() * 100)) > 0.02) ++notWhole;
-        if (round % 5 == 4) { k->mouseDoubleClick (ev (k, y, 2)); k->mouseUp (ev (k, y, 2)); pump (320); check (std::abs (p.getShift()) < 1e-6, "double-click after dragging returns to 0", juce::String (p.getShift(), 4)); }
     }
-    check (stuck == 0, "625 single-pixel drags at 25 speeds: none stuck", juce::String (stuck) + " stuck");
-    check (notWhole == 0, "it always rests on a whole cent", juce::String (notWhole));
+    check (apart < 0.02, juce::String (moves) + " moves, slow to violent: pointer and cap never separate", "worst " + juce::String (apart, 3) + " px");
+    check (dead == 0, "every move counts, and the sound ends where the cap is", juce::String (dead)); check (notWhole == 0, "it always rests on a whole cent");
 
-    // whole range, both ends, and straight back
-    float y = 80; k->mouseDown (ev (k, y)); for (int i = 0; i < 90; ++i) { y -= 4; k->mouseDrag (ev (k, y)); pump (5); } pump (250); check (std::abs (p.getShift() - 24) < 1e-6, "pulled past the top: stops at +24", juce::String (p.getShift()));
-    y += 1; k->mouseDrag (ev (k, y)); pump (200); check (p.getShift() < 24, "comes back at the first pixel", juce::String (p.getShift()));
-    for (int i = 0; i < 160; ++i) { y += 4; k->mouseDrag (ev (k, y)); pump (4); } k->mouseUp (ev (k, y)); pump (300); check (std::abs (p.getShift() + 24) < 1e-6, "pulled past the bottom: stops at -24", juce::String (p.getShift()));
+    float y = 80; k->mouseDown (ev (k, y)); check (std::abs (k->capY() - 80) < 0.02f || std::abs (k->capY() - 80) <= 17, "press anywhere on the slot: the cap comes to the pointer");
+    k->mouseDrag (ev (k, -300)); pump (250); check (std::abs (p.getShift() - 24) < 1e-6, "pulled past the top: stops at +24", juce::String (p.getShift()));
+    k->mouseDrag (ev (k, 900)); k->mouseUp (ev (k, 900)); pump (300); check (std::abs (p.getShift() + 24) < 1e-6, "pulled past the bottom: stops at -24", juce::String (p.getShift()));
+    for (int i = 0; i < 5; ++i) { const float at = 30.0f + (float) i * 25; k->mouseDown (ev (k, at)); k->mouseUp (ev (k, at)); k->mouseDown (ev (k, at, 2)); k->mouseDoubleClick (ev (k, at, 2)); k->mouseDrag (ev (k, at + 2, 2)); k->mouseUp (ev (k, at, 2)); pump (320); check (std::abs (p.getShift()) < 1e-6, "double-click returns to 0", juce::String (p.getShift(), 4)); }
+    {   const float c = k->capY(); k->mouseDown (ev (k, c)); bool each = true; for (int i = 1; i <= 40; ++i) { k->mouseDrag (ev (k, c - (float) i, 1, juce::ModifierKeys::shiftModifier)); pump (110); each = each && std::abs (p.getShift() - i * 0.01) < 0.0021; } check (each, "Shift + drag: 40 pixels, 40 cents, none skipped", juce::String (p.getShift(), 3));
+        const float now = k->capY(); k->mouseDrag (ev (k, c - 41)); check (std::abs (k->capY() - now + 1) < 0.05f, "letting go of Shift: no jump, back under the pointer"); k->mouseUp (ev (k, c - 41)); pump (250); }
 
     // the wheel visits every cent
     k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (320); int wrong = 0;
@@ -221,4 +194,4 @@ static void both()
     juce::Random r (5); for (int i = 0; i < 700; ++i) { p.getParameters()[r.nextInt (6)]->setValueNotifyingHost (r.nextFloat()); if (i % 90 == 0) { ed.reset(); ed.reset (p.createEditor()); } pump (4); }
     go = false; audio.join(); check (sane, "700 random moves, window reopening, with audio running on its own thread");
 }
-int main() { juce::ScopedJuceInitialiser_GUI init; hand(); controls(); state(); sound(); both(); std::printf ("\n%d passed, %d failed\n", passed, fails); return fails; }
+int main() { juce::ScopedJuceInitialiser_GUI init; controls(); state(); sound(); both(); std::printf ("\n%d passed, %d failed\n", passed, fails); return fails; }

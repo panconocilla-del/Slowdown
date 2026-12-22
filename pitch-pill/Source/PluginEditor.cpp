@@ -163,6 +163,18 @@ void Knob::glideTo (double st)
     if (! isTimerRunning()) { lastMs = juce::Time::getMillisecondCounterHiRes(); startTimerHz (90); }
 }
 
+float Knob::yFor (double st) const
+{
+    const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom;
+    return y1 + (y0 - y1) * (float) ((st + 24.0) / 48.0);
+}
+double Knob::stFor (float y) const
+{
+    const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
+    return juce::jlimit (-24.0, 24.0, (y1 - y) / (y1 - y0) * 48.0 - 24.0);
+}
+float Knob::capY() const { return yFor (open ? goal : fine.get()); }
+
 void Knob::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
@@ -190,10 +202,12 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     if (fine.get)
     {
         lastY = e.position.y;
-        dragMs = juce::Time::getMillisecondCounterHiRes();
-        hand.reset();
         held = true;
-        glideTo (open ? goal : fine.get());
+        const float y = capY();
+        const bool onCap = std::abs (e.position.y - y) <= kCapH * 0.5f + 2.0f;
+        grab = onCap ? e.position.y - y : 0.0f;          // taken by the cap: no jump. On the slot: it comes to the pointer
+        glideTo (onCap ? (open ? goal : fine.get()) : stFor (e.position.y));
+        repaint();
         return;
     }
     dragY = e.getScreenY();
@@ -205,13 +219,14 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     if (fine.get)
     {
         if (! held) return;                       // the tail of a double-click
-        const double px = lastY - e.position.y;
+        if (e.mods.isShiftDown())
+        {   // one cent a pixel; the pointer moves on, so take the cap again from where it is
+            glideTo (goal + (double) (lastY - e.position.y) * 0.01);
+            grab = e.position.y - capY();
+        }
+        else glideTo (stFor (e.position.y - grab));
         lastY = e.position.y;
-        const double ms = juce::Time::getMillisecondCounterHiRes();
-        const double moved = hand.cents (px, ms - dragMs, 4800.0 / (getHeight() - kTravelTop - kTravelBottom));
-        dragMs = ms;
-        const double st = goal + (e.mods.isShiftDown() ? px * 0.1 : moved) / 100.0;
-        glideTo (st);
+        repaint();
         return;
     }
     const auto r = param.getNormalisableRange();
@@ -349,12 +364,11 @@ void Knob::paintFader (juce::Graphics& g)
         }
     }
 
-    const float norm = (float) ((fine.get() + 24.0) / 48.0);
-    drawCap (g, { cx, y1 + (y0 - y1) * norm });
+    drawCap (g, { cx, capY() });
     if (hasKeyboardFocus (false))
     {
         g.setColour (ink);
-        g.drawRoundedRectangle (juce::Rectangle<float> (kCapW + 6, kCapH + 6).withCentre ({ cx, y1 + (y0 - y1) * norm }), 7.0f, 2.0f);
+        g.drawRoundedRectangle (juce::Rectangle<float> (kCapW + 6, kCapH + 6).withCentre ({ cx, capY() }), 7.0f, 2.0f);
     }
 }
 
@@ -635,7 +649,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.decimals = 2;
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Drag slowly: cent by cent. Drag faster: goes with the mouse. Shift: tenths. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
+    semis.setTooltip ("Drag: the fader stays under the pointer. Shift + drag, or the wheel: cent by cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");

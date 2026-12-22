@@ -40,19 +40,6 @@ int main()
         }
         std::printf ("1 cent steps: %s %s\n", trail.toRawUTF8(), even ? "OK" : "FAIL");
     }
-    {   // the fader under a real sequence of mouse events: it must move on every one of them
-        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
-        field ("Ratio").set (1.0);
-        auto ev = [&] (float y, int clicks) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 87.0f, y }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, k, k, juce::Time::getCurrentTime(), { 87.0f, 83.0f }, juce::Time::getCurrentTime(), clicks, true); };
-        k->mouseDown (ev (83, 1)); double last = now(), sum = 0; int still = 0;
-        for (int i = 1; i <= 10; ++i) { k->mouseDrag (ev (83.0f - (float) i, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (100); if (std::abs (now() - last - 0.01) > 0.0015) ++still; sum += now() - last; last = now(); }
-        k->mouseUp (ev (73, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
-        expect ("first 10 px slowly: +10 cents", now(), 0.10, 0.0005); expect ("   pixels that were not 1 cent", still, 0, 0.5);
-        k->mouseDown (ev (80, 1)); for (int i = 1; i <= 25; ++i) { k->mouseDrag (ev (80.0f - (float) i * 2, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (8); } k->mouseUp (ev (30, 1)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
-        std::printf ("quick 50 px: %+.2f st, whole cents %s\n", now(), std::abs (now() * 100 - std::round (now() * 100)) < 0.05 ? "OK" : "FAIL");
-        k->mouseDown (ev (43, 2)); k->mouseDoubleClick (ev (43, 2)); k->mouseDrag (ev (42, 2)); k->mouseUp (ev (42, 2)); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
-        expect ("double-click goes to 0", now(), 0, 0.0001);
-    }
     // interference: a short sequence with one burst in it
     for (int i = 0; i < 24; ++i)
     {
