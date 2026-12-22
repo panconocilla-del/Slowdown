@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "PillScreen.h"
+#include "HandSpeed.h"
 
 // Matte plastic knob for one parameter. Drag up/down, Shift = fine, wheel, double-click = default.
 class Knob : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
@@ -17,8 +18,8 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
-    // Drawn as a vertical console fader over both parameters. The cap always goes with the
-    // mouse; the value glides after it, running through every cent. Shift: one cent a pixel.
+    // Drawn as a vertical console fader over both parameters. Slowly it stops at every single
+    // cent; faster, the cap goes with the mouse (see HandSpeed). Its ridges roll with the cents.
     struct Fine
     {
         std::function<double()> get;                 // semitones, with cents
@@ -27,15 +28,16 @@ public:
     };
     void setFine (Fine f) { fine = std::move (f); }
     void settle();                                   // finish a glide at once
-    static void drawCap (juce::Graphics&, juce::Point<float> centre);
-    static constexpr float kCapW = 78.0f, kCapH = 42.0f, kTravelTop = 26.0f, kTravelBottom = 26.0f;
+    static void drawCap (juce::Graphics&, juce::Point<float> centre, float cents);
+    static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
 
 private:
     void paintFader (juce::Graphics&);
     Fine fine;
     void timerCallback() override;
     void glideTo (double st);
-    double goal = 0, shown = 0, lastMs = 0;
+    HandSpeed hand;
+    double goal = 0, rest = 0, shown = 0, lastMs = 0, dragMs = 0;
     float lastY = 0;
     bool held = false, open = false;
     void set (float v, bool gesture);

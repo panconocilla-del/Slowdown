@@ -157,6 +157,8 @@ void Knob::set (float v, bool gesture)
 void Knob::glideTo (double st)
 {
     goal = juce::jlimit (-24.0, 24.0, st);
+    const double grid = juce::ModifierKeys::getCurrentModifiers().isShiftDown() ? 1000.0 : 100.0;
+    rest = std::round (goal * grid) / grid;
     if (! open) { shown = fine.get(); fine.gesture (true); open = true; }
     if (! isTimerRunning()) { lastMs = juce::Time::getMillisecondCounterHiRes(); startTimerHz (90); }
 }
@@ -164,10 +166,10 @@ void Knob::glideTo (double st)
 void Knob::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
-    shown += (goal - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, now - lastMs) / 22.0));
+    shown += (rest - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, now - lastMs) / 22.0));
     lastMs = now;
-    const bool there = std::abs (goal - shown) < 0.002;
-    if (there) shown = goal;
+    const bool there = std::abs (rest - shown) < 0.0008;
+    if (there) shown = rest;
     fine.set (shown);
     repaint();
     if (there && ! held) settle();
@@ -177,7 +179,8 @@ void Knob::settle()
 {
     stopTimer();
     if (! open) return;
-    if (fine.get() != goal) fine.set (goal);
+    if (fine.get() != rest) fine.set (rest);
+    goal = rest;
     fine.gesture (false);
     open = false;
 }
@@ -187,6 +190,8 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     if (fine.get)
     {
         lastY = e.position.y;
+        dragMs = juce::Time::getMillisecondCounterHiRes();
+        hand.reset();
         held = true;
         glideTo (open ? goal : fine.get());
         return;
@@ -202,8 +207,10 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
         if (! held) return;                       // the tail of a double-click
         const double px = lastY - e.position.y;
         lastY = e.position.y;
-        const double travel = getHeight() - kTravelTop - kTravelBottom;
-        const double st = goal + px * (e.mods.isShiftDown() ? 0.01 : 48.0 / travel);
+        const double ms = juce::Time::getMillisecondCounterHiRes();
+        const double moved = hand.cents (px, ms - dragMs, 4800.0 / (getHeight() - kTravelTop - kTravelBottom));
+        dragMs = ms;
+        const double st = goal + (e.mods.isShiftDown() ? px * 0.1 : moved) / 100.0;
         glideTo (st);
         return;
     }
@@ -214,7 +221,7 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 void Knob::mouseUp (const juce::MouseEvent& e)
 {
     juce::ignoreUnused (e);
-    if (fine.get) { held = false; if (std::abs (goal - fine.get()) < 0.0005) settle(); else glideTo (goal); }
+    if (fine.get) { held = false; if (std::abs (rest - fine.get()) < 0.0005) settle(); }
     else attach.endGesture();
 }
 void Knob::mouseDoubleClick (const juce::MouseEvent&)
@@ -256,7 +263,7 @@ bool Knob::keyPressed (const juce::KeyPress& k)
 }
 
 // A chunky cap from an old mixing desk: cream, finger-shaped, with a red line
-void Knob::drawCap (juce::Graphics& g, juce::Point<float> c)
+void Knob::drawCap (juce::Graphics& g, juce::Point<float> c, float cents)
 {
     const juce::Rectangle<float> r (c.x - kCapW / 2, c.y - kCapH / 2, kCapW, kCapH);
     for (int i = 6; i > 0; --i)
@@ -274,18 +281,22 @@ void Knob::drawCap (juce::Graphics& g, juce::Point<float> c)
     body.addColour (0.85, juce::Colour (0xfff3ecdd));
     g.setGradientFill (body);
     g.fillRoundedRectangle (top, 4.0f);
-    for (int i = 0; i < 4; ++i)                                                    // grip ridges above and below
-        for (float y : { top.getY() + 4.0f + (float) i * 2.7f, top.getBottom() - 4.0f - (float) i * 2.7f })
+    {   // grip ridges on a roller: they turn a little with every cent, so even the finest move shows
+        juce::Graphics::ScopedSaveState st (g);
+        g.reduceClipRegion (top.reduced (5.0f, 2.0f).toNearestInt());
+        const float pitch = 3.2f, roll = std::fmod (cents * -0.32f, pitch);
+        for (float y = top.getY() - pitch * 2 + roll; y < top.getBottom() + pitch; y += pitch)
         {
-            g.setColour (juce::Colour (0xff8d826d).withAlpha (0.65f));
-            g.fillRect (top.getX() + 6, y, top.getWidth() - 12, 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.55f));
-            g.fillRect (top.getX() + 6, y + 1.0f, top.getWidth() - 12, 0.8f);
+            g.setColour (juce::Colour (0xff7d725d).withAlpha (0.7f));
+            g.fillRect (top.getX() + 5, y, top.getWidth() - 10, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.6f));
+            g.fillRect (top.getX() + 5, y + 1.0f, top.getWidth() - 10, 0.8f);
         }
+    }
     g.setColour (juce::Colour (0xffc9302a));
-    g.fillRect (top.getX(), c.y - 1.6f, top.getWidth(), 3.2f);
+    g.fillRect (top.getX(), c.y - 1.3f, top.getWidth(), 2.6f);
     g.setColour (juce::Colours::white.withAlpha (0.35f));
-    g.fillRect (top.getX(), c.y - 1.6f, top.getWidth(), 0.9f);
+    g.fillRect (top.getX(), c.y - 1.3f, top.getWidth(), 0.8f);
     juce::ColourGradient side (juce::Colours::white.withAlpha (0.35f), top.getX(), 0, juce::Colours::black.withAlpha (0.22f), top.getRight(), 0, false);
     side.addColour (0.12, juce::Colours::transparentWhite);
     side.addColour (0.86, juce::Colours::transparentBlack);
@@ -299,7 +310,7 @@ void Knob::paintFader (juce::Graphics& g)
     const float cx = b.getCentreX(), y0 = b.getY() + kTravelTop, y1 = b.getBottom() - kTravelBottom;
 
     // brushed metal plate
-    const juce::Rectangle<float> plate (cx - 27, b.getY() + 2, 54, b.getHeight() - 4);
+    const juce::Rectangle<float> plate (cx - 17, b.getY() + 2, 34, b.getHeight() - 4);
     g.setColour (juce::Colours::black.withAlpha (0.28f));
     g.fillRoundedRectangle (plate.translated (0.8f, 2.2f), 5.0f);
     juce::ColourGradient metal (juce::Colour (0xffd9d6cf), plate.getX(), 0, juce::Colour (0xffa9a59c), plate.getRight(), 0, false);
@@ -315,35 +326,35 @@ void Knob::paintFader (juce::Graphics& g)
     }
     g.setColour (juce::Colour (0xff77726a));
     g.drawRoundedRectangle (plate, 5.0f, 1.0f);
-    screw (g, { cx - 18, plate.getY() + 8 }, 3.6f, 0.5f);
-    screw (g, { cx + 18, plate.getBottom() - 8 }, 3.6f, 1.1f);
+    screw (g, { cx - 10.5f, plate.getY() + 6.5f }, 2.8f, 0.5f);
+    screw (g, { cx + 10.5f, plate.getBottom() - 6.5f }, 2.8f, 1.1f);
 
     // slot
-    const juce::Rectangle<float> slot (cx - 4.5f, y0 - 14, 9, y1 - y0 + 28);
+    const juce::Rectangle<float> slot (cx - 2.5f, y0 - 10, 5, y1 - y0 + 20);
     g.setColour (juce::Colours::white.withAlpha (0.7f));
-    g.fillRoundedRectangle (slot.translated (0.8f, 1.0f), 4.5f);
+    g.fillRoundedRectangle (slot.translated (0.8f, 1.0f), 2.5f);
     juce::ColourGradient hole (juce::Colour (0xff060507), slot.getX(), 0, juce::Colour (0xff2d282b), slot.getRight(), 0, false);
     g.setGradientFill (hole);
-    g.fillRoundedRectangle (slot, 4.5f);
+    g.fillRoundedRectangle (slot, 2.5f);
 
-    // printed scale: a mark every two semitones, numbers at the octaves
-    for (int st = -24; st <= 24; st += 2)
+    // printed scale: a mark every semitone, numbers at the octaves
+    for (int st = -24; st <= 24; ++st)
     {
         const float y = y0 + (y1 - y0) * (float) (24 - st) / 48.0f;
         const bool octave = st % 12 == 0;
-        const float len = octave ? 13.0f : (st % 6 == 0 ? 9.0f : 6.0f);
+        const float len = octave ? 13.0f : (st % 6 == 0 ? 9.0f : 5.0f);
         g.setColour (ink.withAlpha (octave ? 1.0f : 0.7f));
-        g.fillRect (cx - 44 - len, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
-        g.fillRect (cx + 44, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
+        g.fillRect (cx - 31 - len, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
+        g.fillRect (cx + 31, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
         if (octave)
         {
             g.setFont (Fonts::mono (13.0f));
-            g.drawText ((st > 0 ? "+" : "") + juce::String (st), juce::Rectangle<float> (cx + 58, y - 8, 30, 16), juce::Justification::centredLeft, false);
+            g.drawText ((st > 0 ? "+" : "") + juce::String (st), juce::Rectangle<float> (cx + 47, y - 8, 34, 16), juce::Justification::centredLeft, false);
         }
     }
 
     const float norm = (float) ((fine.get() + 24.0) / 48.0);
-    drawCap (g, { cx, y1 + (y0 - y1) * norm });
+    drawCap (g, { cx, y1 + (y0 - y1) * norm }, (float) (fine.get() * 100.0));
     if (hasKeyboardFocus (false))
     {
         g.setColour (ink);
@@ -482,7 +493,7 @@ void SlideSwitch::paint (juce::Graphics& g)
         const auto cell = strip.withWidth (strip.getWidth() / n).translated (strip.getWidth() / n * (float) i, 0);
         g.setColour (juce::Colour (0xff17131c).withAlpha (i == current ? 1.0f : 0.78f));
         g.drawFittedText (positions[(size_t) i].label, cell.reduced (positions.size() > 3 ? 2.0f : 0.0f, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f);
-        rubbed (g, cell.reduced (2, 2), 60 + i + 10 * (int) positions.size());
+        rubbed (g, cell.reduced (2, 2), 71 + i * 3 + 10 * (int) positions.size());
         if (i == current) { g.setColour (juce::Colour (0xffd0342c)); g.fillRoundedRectangle (cell.getX() + 4, cell.getBottom() - 4.0f, cell.getWidth() - 8, 2.2f, 1.1f); }
     }
     if (hasKeyboardFocus (false)) { g.setColour (ink); g.drawRoundedRectangle (slot.expanded (3), 8.0f, 2.0f); }
@@ -628,7 +639,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.decimals = 2;
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Drag: goes with the mouse. Shift + drag, or the wheel: cent by cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
+    semis.setTooltip ("Drag slowly: cent by cent. Drag faster: goes with the mouse. Shift: tenths. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
