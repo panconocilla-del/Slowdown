@@ -42,11 +42,11 @@ static double centre (const std::vector<float>& x)
 }
 int main()
 {
-    int fails = 0; const char* names[] = { "FAST", "HQ", "LIVE" };
+    int fails = 0; const char* names[] = { "FAST", "HQ", "LIVE", "DRUM" };
     auto check = [&] (bool ok, const char* n, double got, double want) { std::printf ("%-46s %9.2f (want %9.2f) %s\n", n, got, want, ok ? "OK" : "FAIL"); if (! ok) ++fails; };
     char n[96];
     auto sine = [] (long t) { return 0.5f * (float) std::sin (2 * M_PI * 440 * t / sr); };
-    for (int m = 0; m < 3; ++m)
+    for (int m = 0; m < 4; ++m)
     {
         for (double st : { 0.0, -12.0, 7.0, 0.5, -24.0, 12.0, 24.0 })
         {
@@ -54,7 +54,7 @@ int main()
             auto o = render (e, sine, 1.5); std::vector<float> tail (o.begin() + 24000, o.end());
             const double want = 440 * std::pow (2.0, st / 12);
             std::snprintf (n, 96, "%s %+5.1f st: pitch", names[m], st); const double f = domFreq (tail, want * 0.9, want * 1.11);
-            check (std::abs (1200 * std::log2 (f / want)) < (m == 1 ? 6 : 4), n, f, want);
+            check (std::abs (1200 * std::log2 (f / want)) < (m == 3 ? 22 : m == 1 ? 6 : 4), n, f, want);
         }
         PitchEngine e; e.prepare (sr, 2, 512, m); e.setMix (0); 
         std::printf ("%s latency %.1f ms\n", names[m], e.latency() * 1000 / sr);
@@ -77,7 +77,7 @@ int main()
     }
     {
         PitchEngine e; e.prepare (sr, 2, 512, 0); e.setShift (3); float peak = 0;
-        for (float v : render (e, sine, 2.0, [&] (int b) { e.setMode ((b / 9) % 3); })) peak = std::max (peak, std::abs (v));
+        for (float v : render (e, sine, 2.0, [&] (int b) { e.setMode ((b / 9) % 4); })) peak = std::max (peak, std::abs (v));
         check (std::isfinite (peak) && peak < 1.0f, "switching modes while playing: peak", peak, 0.5);
     }
     for (int m = 0; m < 3; ++m)

@@ -42,21 +42,42 @@ private:
     juce::ParameterAttachment attach;
 };
 
-// The example note on the LCD (it does not change the sound): drag up/down, double-click = 440
-class SourceBox : public juce::Component, public juce::SettableTooltipClient
+// An invisible field over a printed value. Drag to change it, double-click to type.
+class ValueField : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit SourceBox (juce::ValueTree& state);
+    ValueField (const juce::String& title, const juce::String& tip);
+    std::function<double()> get;
+    std::function<void (double)> set;
+    double perPixel = 0.01;          // drag: how much one pixel adds...
+    bool multiply = false;           // ...or multiplies by (frequencies, ratio)
+    int decimals = 1;
     void paint (juce::Graphics&) override;
+    void resized() override { if (editor != nullptr) editor->setBounds (getLocalBounds()); }
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-    double get() const;
+    void mouseDoubleClick (const juce::MouseEvent&) override { type(); }
+    bool keyPressed (const juce::KeyPress&) override;
 private:
-    void set (double hz);
-    juce::ValueTree& tree;
-    double start = 440;
+    void type();
+    void finish (bool keep);
+    std::unique_ptr<juce::TextEditor> editor;
+    double start = 0;
     int dragY = 0;
+};
+
+// Click to pick a musical interval
+class IntervalField : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    IntervalField();
+    std::function<int()> get;
+    std::function<void (int)> set;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { open(); }
+    bool keyPressed (const juce::KeyPress&) override;
+private:
+    void open();
 };
 
 class PitchPillEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -69,11 +90,17 @@ public:
 private:
     void timerCallback() override;
     void buildPlate();
+    double param (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
+    void setParam (const char* id, double v);
+    void setTotalShift (double semitones);      // splits it into semitones and cents
+    void setRatio (double r) { setTotalShift (12.0 * std::log2 (juce::jlimit (0.25, 4.0, r))); }
+    double source() const { return (double) proc.apvts.state.getProperty ("sourceFreq", 440.0); }
     PitchPillProcessor& proc;
     PillScreen screen;
     Knob semis, cents, formant, mix;
     SlideSwitch modeSwitch, keepSwitch;
-    SourceBox source;
+    IntervalField interval;
+    ValueField sourceField, destField, ratioField, semisField, centsField, formantField, mixField;
     juce::Rectangle<int> screenArea, semisLabel, centsLabel, formantLabel, mixLabel, modeLabel, keepLabel;
     juce::Image plateImg;
     juce::String semisText, centsText, formantText, mixText;

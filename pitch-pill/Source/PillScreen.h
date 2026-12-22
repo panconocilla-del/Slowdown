@@ -16,7 +16,7 @@ class PillScreen : public juce::Component, private juce::Timer
 {
 public:
     PillScreen();
-    void setReadout (double shiftSemis, double sourceHz) { shift = shiftSemis; src = sourceHz; }
+    void setReadout (double shiftSemis, double sourceHz, int wholeSemis) { shift = shiftSemis; src = sourceHz; semis = wholeSemis; }
     void paint (juce::Graphics&) override;
     void triggerNoise() { noise.trigger (H); }
 
@@ -38,6 +38,7 @@ private:
     std::array<uint8_t, W * H> pix {};
     LcdPanel panel;
     double shift = 0, src = 440;
+    int semis = 0;
     int lastHalves = 0;
     float t = 0;
     LcdNoise noise;

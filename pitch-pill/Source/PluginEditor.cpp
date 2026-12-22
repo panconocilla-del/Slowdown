@@ -227,35 +227,104 @@ void SlideSwitch::paint (juce::Graphics& g)
     g.fillRoundedRectangle (thumb, 4.0f);
     g.setColour (juce::Colour (0xffb5ab9a));
     for (int i = -1; i <= 1; ++i) g.drawVerticalLine ((int) (thumb.getCentreX() + (float) i * 3), thumb.getY() + 4, thumb.getBottom() - 4);
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), positions.size() > 3 ? 11.0f : 12.0f, juce::Font::bold));
     for (int i = 0; i < (int) positions.size(); ++i)
     {
         g.setColour (ink.withAlpha (i == current ? 1.0f : 0.6f));
-        g.drawText (positions[(size_t) i].label, b.withWidth (b.getWidth() / n).translated (b.getWidth() / n * (float) i, 0), juce::Justification::centred);
+        g.drawText (positions[(size_t) i].label, b.withWidth (b.getWidth() / n).translated (b.getWidth() / n * (float) i, 0), juce::Justification::centred, false);
     }
     if (hasKeyboardFocus (false)) { g.setColour (ink); g.drawRoundedRectangle (slot.expanded (3), 8.0f, 2.0f); }
 }
 
-//============================== source frequency
-SourceBox::SourceBox (juce::ValueTree& state) : tree (state)
+//============================== typed and dragged values
+static void hoverMark (juce::Graphics& g, juce::Component& c)
 {
-    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    setTitle ("Example note");
-    setTooltip ("Example only, it does not change the sound: drag to see where any note ends up");
+    if (! c.isMouseOver() && ! c.hasKeyboardFocus (false)) return;
+    g.setColour (juce::Colour (0xff16301a).withAlpha (0.16f));
+    g.fillRect (c.getLocalBounds());
+}
+
+ValueField::ValueField (const juce::String& title, const juce::String& tip)
+{
+    setTitle (title);
+    setTooltip (tip);
+    setWantsKeyboardFocus (true);
     setRepaintsOnMouseActivity (true);
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
 }
-double SourceBox::get() const { return (double) tree.getProperty ("sourceFreq", 440.0); }
-void SourceBox::set (double hz) { tree.setProperty ("sourceFreq", juce::jlimit (20.0, 20000.0, std::round (hz * 10) / 10), nullptr); repaint(); }
-void SourceBox::mouseDown (const juce::MouseEvent& e) { dragY = e.getScreenY(); start = get(); }
-void SourceBox::mouseDrag (const juce::MouseEvent& e)
+void ValueField::paint (juce::Graphics& g) { hoverMark (g, *this); }
+void ValueField::mouseDown (const juce::MouseEvent& e) { dragY = e.getScreenY(); start = get(); }
+void ValueField::mouseDrag (const juce::MouseEvent& e)
 {
-    const double k = e.mods.isShiftDown() ? 0.0008 : 0.008;
-    set (start * std::exp ((double) (dragY - e.getScreenY()) * k));
+    if (editor != nullptr) return;
+    const double px = (dragY - e.getScreenY()) * (e.mods.isShiftDown() || e.mods.isCtrlDown() ? 0.1 : 1.0);
+    set (multiply ? start * std::exp (px * perPixel) : start + px * perPixel);
 }
-void SourceBox::mouseDoubleClick (const juce::MouseEvent&) { set (440.0); }
-void SourceBox::paint (juce::Graphics& g)
+bool ValueField::keyPressed (const juce::KeyPress& k)
 {
-    if (isMouseOver()) { g.setColour (juce::Colour (0xff1f2a1c).withAlpha (0.15f)); g.fillRect (getLocalBounds()); }
+    if (! k.isKeyCode (juce::KeyPress::returnKey)) return false;
+    type();
+    return true;
+}
+void ValueField::type()
+{
+    editor = std::make_unique<juce::TextEditor>();
+    auto& ed = *editor;
+    ed.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 16.0f, juce::Font::bold));
+    ed.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xffb2d987));
+    ed.setColour (juce::TextEditor::textColourId, juce::Colour (0xff16301a));
+    ed.setColour (juce::TextEditor::highlightColourId, juce::Colour (0xff85b56a));
+    ed.setColour (juce::TextEditor::highlightedTextColourId, juce::Colour (0xff16301a));
+    ed.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (0xff16301a));
+    ed.setColour (juce::CaretComponent::caretColourId, juce::Colour (0xff16301a));
+    ed.setIndents (4, 1);
+    ed.setInputRestrictions (9, "0123456789.,-+");
+    ed.setText (juce::String (get(), decimals), false);
+    addAndMakeVisible (ed);
+    ed.setBounds (getLocalBounds());
+    juce::Component::SafePointer<ValueField> self (this);
+    // closed later: the editor must not be destroyed from inside its own callback
+    auto close = [self] (bool keep) { juce::MessageManager::callAsync ([self, keep] { if (self != nullptr) self->finish (keep); }); };
+    ed.onReturnKey = [close] { close (true); };
+    ed.onEscapeKey = [close] { close (false); };
+    ed.onFocusLost = [close] { close (true); };
+    ed.grabKeyboardFocus();
+    ed.selectAll();
+}
+void ValueField::finish (bool keep)
+{
+    if (editor == nullptr) return;
+    const auto text = editor->getText().replaceCharacter (',', '.').trim();
+    editor.reset();
+    if (keep && text.containsAnyOf ("0123456789")) set (text.trimCharactersAtStart ("+").getDoubleValue());
+}
+
+IntervalField::IntervalField()
+{
+    setTitle ("Interval");
+    setTooltip ("Click to pick a musical interval");
+    setWantsKeyboardFocus (true);
+    setRepaintsOnMouseActivity (true);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+void IntervalField::paint (juce::Graphics& g) { hoverMark (g, *this); }
+bool IntervalField::keyPressed (const juce::KeyPress& k)
+{
+    if (! k.isKeyCode (juce::KeyPress::returnKey) && ! k.isKeyCode (juce::KeyPress::spaceKey)) return false;
+    open();
+    return true;
+}
+void IntervalField::open()
+{
+    juce::PopupMenu m;
+    const int now = get();
+    for (int i = 24; i >= -24; --i)
+    {
+        if (i == 11 || i == -12) m.addColumnBreak();
+        m.addItem (i + 100, PillScreen::intervalName (i), true, i == now);
+    }
+    juce::Component::SafePointer<IntervalField> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [self] (int r) { if (self != nullptr && r > 0) self->set (r - 100); });
 }
 
 //============================== editor
@@ -265,10 +334,34 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
       cents (*p.apvts.getParameter ("cents"), 200.0f, 1.0f),
       formant (*p.apvts.getParameter ("formant"), 200.0f, 0.5f),
       mix (*p.apvts.getParameter ("mix"), 160.0f, 2.0f),
-      modeSwitch (*p.apvts.getParameter ("mode"), { { "LIVE", 2.0f }, { "FAST", 0.0f }, { "HQ", 1.0f } }),
+      modeSwitch (*p.apvts.getParameter ("mode"), { { "LIVE", 2.0f }, { "FAST", 0.0f }, { "HQ", 1.0f }, { "DRUM", 3.0f } }),
       keepSwitch (*p.apvts.getParameter ("keepvoice"), { { "OFF", 0.0f }, { "ON", 1.0f } }),
-      source (p.apvts.state)
+      sourceField ("Source frequency", "Any note you know, in Hz. It only feeds the sum: the sound changes with the destination. Drag, or double-click to type"),
+      destField ("Destination frequency", "Where that note should land, in Hz: sets the shift for you. Drag, or double-click to type"),
+      ratioField ("Ratio", "0.25 to 4. 0.5 = an octave down, 2 = an octave up. Drag, or double-click to type"),
+      semisField ("Semitones value", "Double-click to type"),
+      centsField ("Cents value", "Double-click to type, in tenths if you like"),
+      formantField ("Formant value", "Double-click to type"),
+      mixField ("Mix value", "Double-click to type")
 {
+    interval.get = [this] { return (int) param ("semitones"); };
+    interval.set = [this] (int st) { setParam ("semitones", st); setParam ("cents", 0); };
+    sourceField.get = [this] { return source(); };
+    sourceField.set = [this] (double hz) { proc.apvts.state.setProperty ("sourceFreq", juce::jlimit (20.0, 20000.0, std::round (hz * 10) / 10), nullptr); };
+    destField.get = [this] { return source() * std::pow (2.0, proc.getShift() / 12.0); };
+    destField.set = [this] (double hz) { setRatio (std::max (1.0, hz) / source()); };
+    ratioField.get = [this] { return std::pow (2.0, proc.getShift() / 12.0); };
+    ratioField.set = [this] (double r) { setRatio (r); };
+    for (auto* f : { &sourceField, &destField, &ratioField }) { f->multiply = true; f->perPixel = 0.004; }
+    ratioField.decimals = 4;
+    struct Link { ValueField& f; const char* id; double k; int d; };
+    for (auto l : { Link { semisField, "semitones", 0.12, 0 }, Link { centsField, "cents", 0.5, 1 }, Link { formantField, "formant", 0.05, 1 }, Link { mixField, "mix", 0.5, 0 } })
+    {
+        l.f.get = [this, id = l.id] { return param (id); };
+        l.f.set = [this, id = l.id] (double v) { setParam (id, v); };
+        l.f.perPixel = l.k;
+        l.f.decimals = l.d;
+    }
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
     formant.setTitle ("Formant");
@@ -277,7 +370,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     keepSwitch.setTitle ("Keep voice");
     formant.setTooltip ("Voice character: down = bigger, deeper; up = smaller, thinner. The note does not move");
     mix.setTooltip ("Balance between the original and the shifted sound");
-    modeSwitch.setTooltip ("LIVE: 25 ms, to sing through it (60 with formants).  FAST: 60 ms, voice, bass and leads.  HQ: 160 ms, chords, drums and full mixes");
+    modeSwitch.setTooltip ("LIVE: 25 ms, to sing through it (60 with formants).  FAST: 60 ms, voice, bass and leads.  HQ: 160 ms, chords and full mixes.  DRUM: 50 ms, beats and percussion");
     keepSwitch.setTooltip ("ON: the voice keeps its natural character when the note moves (no chipmunk)");
     addAndMakeVisible (formant);
     addAndMakeVisible (mix);
@@ -286,7 +379,8 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     addAndMakeVisible (semis);
     addAndMakeVisible (cents);
     addAndMakeVisible (modeSwitch);
-    addAndMakeVisible (source);
+    addAndMakeVisible (interval);
+    for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
     setSize (820, 380);
     startTimerHz (30);
 }
@@ -307,7 +401,15 @@ void PitchPillEditor::resized()
     mixLabel = { 580, 350, 108, 18 };
     modeSwitch.setBounds (684, 282, 118, 56);
     modeLabel = { 684, 350, 118, 18 };
-    source.setBounds (screenArea.getX() + 22, screenArea.getY() + 12 + 189, 350, 28);
+    // over the LCD text (3 screen pixels per LCD pixel, picture starts at 36, 69)
+    interval.setBounds (44, 218, 246, 28);
+    sourceField.setBounds (44, 252, 80, 28);
+    destField.setBounds (143, 252, 84, 28);
+    ratioField.setBounds (44, 285, 130, 28);
+    semisField.setBounds (semisLabel.withSizeKeepingCentre (96, 32).translated (0, -6));
+    centsField.setBounds (centsLabel);
+    formantField.setBounds (formantLabel);
+    mixField.setBounds (mixLabel);
     buildPlate();
 }
 
@@ -392,10 +494,27 @@ void PitchPillEditor::buildPlate()
     screw (sg, { (float) w - 14, (float) h - 14 }, 6, 0.2f);
 }
 
+void PitchPillEditor::setParam (const char* id, double v)
+{
+    auto* p = proc.apvts.getParameter (id);
+    const auto& r = p->getNormalisableRange();
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 (r.snapToLegalValue (juce::jlimit (r.start, r.end, (float) v))));
+    p->endChangeGesture();
+}
+
+void PitchPillEditor::setTotalShift (double st)
+{
+    st = juce::jlimit (-24.0, 24.0, st);
+    const double whole = std::round (st);
+    setParam ("semitones", whole);
+    setParam ("cents", (st - whole) * 100.0);
+}
+
 void PitchPillEditor::timerCallback()
 {
     const double shift = proc.getShift();
-    screen.setReadout (shift, source.get());
+    screen.setReadout (shift, source(), (int) param ("semitones"));
     const float fo = proc.apvts.getRawParameterValue ("formant")->load();
     const auto s3 = (fo > 0.04f ? "+" : "") + juce::String (fo, 1);
     const auto s4 = juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("mix")->load())) + "%";

@@ -13,6 +13,7 @@
       full and clean even two octaves down. FORMANT and KEEP VOICE are a second step that
       only reshapes the tone (Signalsmith Stretch with no transposition).
     HQ: Signalsmith Stretch (MIT licence) with long blocks, for chords and full mixes.
+    DRUM: the same with short blocks, so every hit lands on time and stays tight.
 
     Everything is created up front, so nothing allocates on the audio thread. The dry
     signal is delayed to match, so MIX never phases.
@@ -20,7 +21,7 @@
 class PitchEngine
 {
 public:
-    enum Mode { fast = 0, hq = 1, live = 2 };
+    enum Mode { fast = 0, hq = 1, live = 2, drum = 3 };
 
     void prepare (double sampleRate, int numChannels, int maxBlock, int newMode)
     {
@@ -30,6 +31,8 @@ public:
         time.prepare (sr, channels, 0.025, 0.028, 0.010);
         tone.configure (channels, (int) (sr * 0.035), (int) (sr * 0.035 / 8));
         full.configure (channels, (int) (sr * 0.16), (int) (sr * 0.16 / 8));
+        shortBlocks.configure (channels, (int) (sr * 0.05), (int) (sr * 0.05 / 8));
+        shortBlocks.reset();
         tone.reset();
         full.reset();
         for (auto* v : { &work, &wet }) v->assign ((size_t) channels, std::vector<float> ((size_t) maxLen, 0.0f));
@@ -39,7 +42,7 @@ public:
         dry.assign ((size_t) channels, std::vector<float> ((size_t) size, 0.0f));
         plain = dry;
         at = 0;
-        mode = std::clamp (newMode, 0, 2);
+        mode = std::clamp (newMode, 0, 3);
         time.setRatio (ratio());
         time.snapRatio();
         fadeIn = 1.0f;
@@ -51,11 +54,12 @@ public:
     // Returns true if the latency changed
     bool setMode (int newMode)
     {
-        newMode = std::clamp (newMode, 0, 2);
+        newMode = std::clamp (newMode, 0, 3);
         if (newMode != mode)
         {
             if (newMode == hq) full.reset();
-            else if (mode == hq) { time.reset(); tone.reset(); }
+            else if (newMode == drum) shortBlocks.reset();
+            else if (mode == hq || mode == drum) { time.reset(); tone.reset(); }
             mode = newMode;
             fadeIn = 0.0f;
         }
@@ -88,11 +92,12 @@ public:
                 out[(size_t) c] = wet[(size_t) c].data();
             }
 
-            if (mode == hq)
+            if (mode == hq || mode == drum)
             {
-                full.setTransposeFactor ((float) ratio());
-                full.setFormantFactor ((float) std::pow (2.0, formant / 12.0), keepVoice);
-                full.process (in.data(), len, out.data(), len);
+                auto& s = mode == hq ? full : shortBlocks;
+                s.setTransposeFactor ((float) ratio());
+                s.setFormantFactor ((float) std::pow (2.0, formant / 12.0), keepVoice);
+                s.process (in.data(), len, out.data(), len);
                 // long blocks lose a little level the lower they go: measured, about 0.05 dB a semitone
                 const auto g = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
                 for (auto& w : wet) for (int i = 0; i < len; ++i) w[(size_t) i] *= g;
@@ -131,10 +136,11 @@ public:
         }
     }
 
-    // LIVE 25 ms (60 with formants), FAST 60 ms, HQ 160 ms
+    // LIVE 25 ms (60 with formants), FAST 60 ms, DRUM 50 ms, HQ 160 ms
     int latency() const
     {
         if (mode == hq) return full.inputLatency() + full.outputLatency();
+        if (mode == drum) return shortBlocks.inputLatency() + shortBlocks.outputLatency();
         if (mode == live && ! shaping()) return time.latency();
         return time.latency() + tone.inputLatency() + tone.outputLatency();
     }
@@ -146,7 +152,7 @@ private:
     float get (const std::vector<float>& r, int offset) const { return r[(size_t) ((at + offset + size) % size)]; }
 
     TimeShifter time;
-    signalsmith::stretch::SignalsmithStretch<float> tone, full;
+    signalsmith::stretch::SignalsmithStretch<float> tone, full, shortBlocks;
     std::vector<std::vector<float>> work, wet, dry, plain;
     std::vector<float*> in, out;
     double sr = 48000, shift = 0, formant = 0;

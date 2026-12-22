@@ -308,7 +308,6 @@ void PillScreen::paint (juce::Graphics& g)
     const float S = (float) LcdPanel::scaleFor (b, W, H);
 
     // readouts under the blister, in LCD segments' ink
-    const int semis = (int) std::lround (shift >= 0 ? std::floor (shift + 1e-6) : -std::floor (-shift + 1e-6));
     const double ratio = std::pow (2.0, shift / 12.0);
     const double dst = src * ratio;
     const auto mono = juce::Font::getDefaultMonospacedFontName();
@@ -316,11 +315,17 @@ void PillScreen::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (mono, S * 7.0f, juce::Font::bold));
     g.drawText (intervalName (semis).toUpperCase(), area.getX() + S * 4, area.getY() + S * 50, area.getWidth() - S * 20, S * 9, juce::Justification::centredLeft);
     g.setFont (juce::FontOptions (mono, S * 5.6f, juce::Font::bold));
-    juce::String line = "EXAMPLE: " + juce::String (src, src < 1000 ? 1 : 0) + " HZ > " + juce::String (dst, dst < 1000 ? 1 : 0) + " HZ";
-    g.drawText (line, area.getX() + S * 4, area.getY() + S * 62, area.getWidth() - S * 8, S * 8, juce::Justification::centredLeft);
-    g.setColour (kPal[1]);
-    g.drawText ("PITCH PILL  " + juce::String (shift >= 0 ? "+" : "") + juce::String (shift, 2) + " ST",
-                area.getX() + S * 4, area.getY() + S * 73, area.getWidth() - S * 8, S * 8, juce::Justification::centredLeft);
+    auto hz = [] (double v) { return juce::String (v, v < 1000 ? 1 : 0); };
+    const float y2 = area.getY() + S * 62;
+    g.drawText (hz (src), area.getX() + S * 4, y2, S * 25, S * 8, juce::Justification::centredLeft);
+    g.drawText (">", area.getX() + S * 29, y2, S * 6, S * 8, juce::Justification::centred);
+    g.drawText (hz (dst), area.getX() + S * 37, y2, S * 25, S * 8, juce::Justification::centredLeft);
+    g.drawText ("HZ", area.getX() + S * 64, y2, S * 12, S * 8, juce::Justification::centredLeft);
+    g.drawText ("RATIO " + juce::String (ratio, 4), area.getX() + S * 4, area.getY() + S * 73, S * 50, S * 8, juce::Justification::centredLeft);
+    // dotted underline: these can be changed
+    for (auto r : { juce::Point<int> (4, 58), juce::Point<int> (4, 69), juce::Point<int> (37, 69), juce::Point<int> (21, 80) })
+        for (int i = 0; i < (r.y == 58 ? 40 : 11); ++i)
+            g.fillRect (area.getX() + ((float) r.x + (float) i * 2) * S, area.getY() + (float) (r.y + 1) * S, S, S * 0.6f);
 
     noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 
