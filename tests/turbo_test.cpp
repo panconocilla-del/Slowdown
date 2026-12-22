@@ -50,9 +50,8 @@ int main()
     {   // back to 1x after turbo: bit-exact and in time
         auto o = run ([&] (Varispeed& v, long i) { v.setSpeed (i < 48000 ? 1.4 : 1.0); }, 440, 2.0);
         Varispeed probe; probe.prepare (sr, 1); const int lat = probe.latency();
-        double err = 0; for (long i = 80000; i < 96000; ++i) err = std::max (err, std::abs (o[(size_t) i] - 0.5 * std::sin (2 * M_PI * 440 * (i - lat + 0) / sr)));
-        double err1 = 0; for (long i = 80000; i < 96000; ++i) err1 = std::max (err1, std::abs (o[(size_t) i] - 0.5 * std::sin (2 * M_PI * 440 * (i - lat + 1) / sr)));
-        check (std::min (err, err1) < 1e-4, "1x after turbo: difference with the input", std::min (err, err1), 1e-4);
+        double err = 0; for (long i = 80000; i < 96000; ++i) err = std::max (err, std::abs (o[(size_t) i] - 0.5 * std::sin (2 * M_PI * 440 * (i - lat) / sr)));
+        check (err < 1e-4, "1x after turbo: difference with the input", err, 1e-4);
     }
     {   // the knob shaken through 1x, slow and fast: no clicks
         double worst = 0; for (double hz : { 0.7, 3.0, 11.0 }) worst = std::max (worst, maxStep (run ([&] (Varispeed& v, long i) { v.setSpeed (1.0 + 0.4 * std::sin (2 * M_PI * hz * i / sr)); }, 440, 6.0), 4000));

@@ -78,7 +78,11 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "build ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"
+          for i in 1 2 3 4; do
+            git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET" && exit 0
+            sleep 15
+          done
+          exit 1
 
   pitch-pill:
     strategy:
@@ -136,4 +140,8 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "build ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"
+          for i in 1 2 3 4; do
+            git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET" && exit 0
+            sleep 15
+          done
+          exit 1

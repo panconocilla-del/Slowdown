@@ -1,327 +1,363 @@
 #include "TurtleScene.h"
 #include <cmath>
 
-static const juce::Colour kPal[4] = { juce::Colour (0xff0f380f), juce::Colour (0xff306230),
-                                      juce::Colour (0xff8bac0f), juce::Colour (0xff9bbc0f) };
+// The four greens of the screen, and four more for the fire: from its glowing heart to its dark edge
+static const juce::Colour kPal[TurtleScene::kColours] = { juce::Colour (0xff0f380f), juce::Colour (0xff306230), juce::Colour (0xff8bac0f), juce::Colour (0xff9bbc0f),
+                                                          juce::Colour (0xff64891c), juce::Colour (0xff3f6f25), juce::Colour (0xff234f24), juce::Colour (0xff0f380f) };
+static const char* const kWords[] = { "SLOW", "WALK", "RUN!", "FAST!!", "TURBO!!!" };
 
-static float fmodPos (float a, float m) { float r = std::fmod (a, m); return r < 0 ? r + m : r; }
+static float fmodPos (float a, float m) { const float r = std::fmod (a, m); return r < 0 ? r + m : r; }
+static float ramp (float from, float to, float x) { const float u = juce::jlimit (0.0f, 1.0f, (x - from) / (to - from)); return u * u * (3 - 2 * u); }
+static float mix (float a, float b, float k) { return a + (b - a) * k; }
+static float toward (float dt, float seconds) { return 1.0f - std::exp (-dt / seconds); }
+static int whole (float v) { return (int) std::lround (v); }
+static uint32_t hash (int64_t n) { auto h = (uint32_t) n * 2654435761u; h ^= h >> 15; h *= 2246822519u; return h ^ (h >> 13); }
 
 TurtleScene::TurtleScene()
 {
     setOpaque (true);
+    makeShell();
+    step (0.016f);                      // there is a picture from the very first moment
     lastMs = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (60);
-
 }
 
-// Ground speed in LCD pixels per second. One smooth curve, no steps between moods: it stands
-// still at 0.50x, walks at 1x and goes four times as fast at 1.50x, so every nudge of the knob shows.
-static float groundSpeed (float s)
+// Ground speed in LCD pixels per second: a heavy step at 0.50x, a walk at 1x, eight times that at 2x
+float TurtleScene::groundSpeed (float s)
 {
-    const float k = std::max (0.0f, (s - 0.5f) * 2.0f);
-    return 22.0f * k * k;
+    const float over = std::max (0.0f, s - 1.0f);
+    return 22.0f * std::pow (s, 1.7f) + 105.0f * over * std::sqrt (over);
 }
 
-TurtleScene::Mood TurtleScene::moodOf (float s)
+void TurtleScene::px (int x0, int y0, int w, int h, int c)
 {
-    if (s < 0.53f) return sleep;
-    if (s < 0.85f) return chill;
-    if (s < 1.08f) return walk;
-    if (s < 1.30f) return run;
-    return turbo;
-}
-
-void TurtleScene::px (float xf, float yf, int w, int h, int c)
-{
-    const int x0 = (int) std::lround (xf), y0 = (int) std::lround (yf) + yOff;
     for (int y = std::max (0, y0); y < std::min (H, y0 + h); ++y)
         for (int x = std::max (0, x0); x < std::min (W, x0 + w); ++x)
             pix[(size_t) (y * W + x)] = (uint8_t) c;
 }
 
-// ---- turtle v2: real-looking shell (irregular scutes), round head with a big eye, sleep bubble, rocket fire
-void TurtleScene::shell (int cx, int base)
+void TurtleScene::disc (float cx, float cy, float r, int c)
 {
-    const float R = 13.5f, Hd = 12.0f;
-    int top[27];
-    for (int dx = -13; dx <= 13; ++dx)
-    {
-        const float q = ((float) dx + 0.5f) / R;
-        top[dx + 13] = base - (int) std::lround (Hd * std::sqrt (std::max (0.0f, 1.0f - q * q)));
-    }
-    static const float C[7][2] = { { -6, -9 }, { 1, -10 }, { 8, -8 }, { -11, -4 }, { -4, -4.5f }, { 3, -4.5f }, { 10, -3.5f } };
-    for (int dx = -13; dx <= 13; ++dx)
-        for (int y = top[dx + 13]; y < base; ++y)
+    for (int y = (int) std::floor (cy - r); y <= (int) std::ceil (cy + r); ++y)
+        for (int x = (int) std::floor (cx - r); x <= (int) std::ceil (cx + r); ++x)
         {
-            const float dy = (float) (y - base);
-            float d1 = 1e9f, d2 = 1e9f; int k = 0;
-            for (int i = 0; i < 7; ++i)
-            {
-                const float d = std::hypot (((float) dx - C[i][0]) * 0.9f, (dy - C[i][1]) * 1.25f);
-                if (d < d1) { d2 = d1; d1 = d; k = i; } else if (d < d2) d2 = d;
-            }
-            int c;
-            if (d2 - d1 < 1.5f) c = 0;
-            else
-            {
-                const float rx = (float) dx - C[k][0], ry = dy - C[k][1];
-                c = 2;
-                if (ry < -1.0f && rx < 1.2f && d1 < 3.0f) c = 3;
-                else if (ry > 1.2f || d2 - d1 < 2.3f) c = 1;
-            }
-            px ((float) (cx + dx), (float) y, 1, 1, c);
+            const float dx = (float) x - cx, dy = (float) y - cy;
+            if (dx * dx + dy * dy <= r * r) px (x, y, 1, 1, c);
         }
-    for (int dx = -13; dx <= 13; ++dx) px ((float) (cx + dx), (float) (top[dx + 13] - 1), 1, 1, 0);
-    for (int dx = -13; dx <= 12; ++dx)
-    {
-        const int a = top[dx + 13], b = top[dx + 14];
-        if (std::abs (a - b) > 1)
-            for (int y = std::min (a, b); y < std::max (a, b); ++y) px ((float) (cx + (a > b ? dx : dx + 1)), (float) (y - 1), 1, 1, 0);
-    }
-    px ((float) (cx - 14), (float) (base - 3), 1, 3, 0); px ((float) (cx + 14), (float) (base - 3), 1, 3, 0);
-    px ((float) (cx - 14), (float) base, 29, 1, 0); px ((float) (cx - 13), (float) (base + 1), 27, 1, 2);
-    px ((float) (cx - 12), (float) (base + 1), 25, 1, 3);
-    px ((float) (cx - 14), (float) (base + 1), 1, 1, 0); px ((float) (cx + 14), (float) (base + 1), 1, 1, 0);
-    px ((float) (cx - 13), (float) (base + 2), 27, 1, 0);
-}
-
-void TurtleScene::blob (int x0, int y0, int w, int hgt, int fill)
-{
-    const float rx = (float) w / 2, ry = (float) hgt / 2, cx = (float) x0 + rx - 0.5f, cy = (float) y0 + ry - 0.5f;
-    auto inside = [&] (int x, int y) { const float a = ((float) x - cx) / rx, b = ((float) y - cy) / ry; return a * a + b * b <= 1.0f; };
-    for (int y = y0; y < y0 + hgt; ++y)
-        for (int x = x0; x < x0 + w; ++x)
-            if (inside (x, y))
-            {
-                const bool edge = ! inside (x - 1, y) || ! inside (x + 1, y) || ! inside (x, y - 1) || ! inside (x, y + 1);
-                px ((float) x, (float) y, 1, 1, edge ? 0 : (y < y0 + 3 ? 2 : fill));
-            }
-}
-
-void TurtleScene::headAwake (int hx, int hy, int m, bool blinking, bool isTurbo)
-{
-    px ((float) (hx - 4), (float) (hy + 4), 6, 4, 0); px ((float) (hx - 3), (float) (hy + 5), 5, 2, 1); px ((float) (hx - 3), (float) (hy + 5), 5, 1, 2);
-    blob (hx, hy, 12, 9, 1);
-    const int ex = hx + 6, ey = hy + 2;
-    if (blinking || m == chill) { px ((float) ex, (float) (ey + 2), 3, 1, 0); if (m == chill) px ((float) (ex - 1), (float) (ey + 1), 1, 1, 0); }
-    else { px ((float) (ex - 1), (float) (ey - 1), 4, 5, 0); px ((float) ex, (float) ey, 2, 3, 3); px ((float) (ex + 1), (float) (ey + 1), 1, 2, 0); }
-    px ((float) (hx + 10), (float) (hy + 3), 1, 1, 0);
-    if (m == chill) { px ((float) (hx + 6), (float) (hy + 6), 4, 1, 0); px ((float) (hx + 10), (float) (hy + 5), 1, 1, 0); }
-    else px ((float) (hx + 7), (float) (hy + 6), 3, 1, 0);
-    if (isTurbo)
-    {
-        px ((float) (hx + 2), (float) hy, 8, 1, 1); px ((float) (hx + 1), (float) (hy + 1), 1, 1, 1);
-        px ((float) (hx - 1), (float) (hy + 1), 2, 1, 1); px ((float) (hx - 3), (float) (hy + 2), 2, 1, 1); px ((float) (hx - 4), (float) (hy + 3), 1, 1, 1);
-    }
-}
-
-void TurtleScene::headAsleep (int hx, int base)
-{
-    px ((float) (hx - 3), (float) (base - 3), 5, 3, 0); px ((float) (hx - 2), (float) (base - 2), 4, 1, 1);
-    blob (hx, base - 7, 12, 8, 1);
-    px ((float) (hx + 5), (float) (base - 4), 1, 1, 0); px ((float) (hx + 6), (float) (base - 3), 2, 1, 0); px ((float) (hx + 8), (float) (base - 4), 1, 1, 0);
-    px ((float) (hx + 10), (float) (base - 4), 1, 1, 0);
-    const float k = fmodPos (t * 0.55f, 1.0f);
-    if (k < 0.82f)
-    {
-        const int r = (int) std::lround (1 + k * 4);
-        const int bx = hx + 13 + r, by = base - 4 - r;
-        for (int a = 0; a < 28; ++a)
-        {
-            const float an = (float) a / 28 * juce::MathConstants<float>::twoPi;
-            px ((float) std::lround ((float) bx + (float) r * std::cos (an)), (float) std::lround ((float) by + (float) r * std::sin (an)), 1, 1, 0);
-        }
-        if (r > 2) px ((float) (bx - 1), (float) (by - r + 1), 1, 1, 3);
-    }
-}
-
-void TurtleScene::legs (int cx, int base, bool isSleep)
-{
-    if (isSleep)
-    {
-        for (int lx : { -11, 8 }) { px ((float) (cx + lx), GY - 2, 5, 2, 0); px ((float) (cx + lx + 1), GY - 2, 3, 1, 2); }
-        return;
-    }
-    const int spots[4] = { -10, -5, 4, 9 };
-    for (int i = 0; i < 4; ++i)
-    {
-        const float p = phase + ((i % 2) ? juce::MathConstants<float>::pi : 0.0f);
-        const int sw = (int) std::lround (std::sin (p) * juce::jlimit (1.0f, 2.6f, 1.6f + (speed - 1.0f) * 2.0f));
-        const int lift = std::max (0, (int) std::lround (std::cos (p) * juce::jlimit (1.0f, 2.0f, 1.0f + (speed - 1.0f) * 2.0f)));
-        const int top = base + 2, hgt = GY - top - lift;
-        const int x = cx + spots[i] + sw;
-        px ((float) x, (float) top, 4, hgt, 0); px ((float) (x + 1), (float) top, 2, hgt - 1, 1); px ((float) (x + 1), (float) top, 1, hgt - 1, 2);
-        px ((float) (x + 3), (float) (top + hgt - 1), 2, 1, 0);
-    }
-}
-
-void TurtleScene::fire (int cx, int base, float power)
-{
-    const int x0 = cx - 15, y0 = base - 4;
-    const int L = (int) std::lround (3 + power * 27 + (std::sin (t * 37) * 3 + std::sin (t * 23) * 2) * power);
-    for (int i = 0; i < L; ++i)
-    {
-        const float f = (float) i / (float) L;
-        const int w = std::max (0, (int) std::lround ((2.5f + 5.0f * power) * std::pow (1 - f, 0.55f) * (0.85f + 0.15f * std::sin (t * 29 + (float) i * 1.3f)) + std::sin (t * 41 + (float) i * 0.9f) * 1.1f));
-        const int yc = y0 + (int) std::lround (std::sin (t * 19 + (float) i * 0.45f) * f * 2);
-        for (int y = -w; y <= w; ++y)
-        {
-            const float e = (float) std::abs (y) / (float) std::max (1, w);
-            const int c = (std::abs (y) >= w || f > 0.88f) ? 0 : (e < 0.28f && f < 0.55f ? 3 : (e < 0.55f && f < 0.72f ? 2 : 1));
-            px ((float) (x0 - i), (float) (yc + y), 1, 1, c);
-        }
-    }
-    for (int s = 0; s < (int) std::lround (power * 7); ++s)
-    {
-        const float ph = fmodPos (t * 3.1f + (float) s * 0.37f, 1.0f);
-        const int sx = x0 - L + 3 - (int) std::lround (ph * 20), sy = y0 + (int) std::lround (std::sin ((float) s * 12.9f + t * 6) * 5 * ph);
-        if (s % 3 == 0) { px ((float) sx, (float) sy, 2, 2, 0); px ((float) sx, (float) sy, 1, 1, 2); }
-        else px ((float) sx, (float) sy, 1, 1, 0);
-    }
-}
-
-void TurtleScene::glyph (int x, int y, int size)
-{
-    static const char* Z5[5] = { "11111", "...1.", "..1..", ".1...", "11111" };
-    static const char* Z7[7] = { "1111111", ".....1.", "....1..", "...1...", "..1....", ".1.....", "1111111" };
-    static const char* Z9[9] = { "111111111", ".......11", "......11.", ".....11..", "....11...", "...11....", "..11.....", ".11......", "111111111" };
-    const char** rows = size == 5 ? Z5 : (size == 7 ? Z7 : Z9);
-    for (int pass = 0; pass < 2; ++pass)
-        for (int r = 0; r < size; ++r)
-            for (int c = 0; c < size; ++c)
-                if (rows[r][c] == '1')
-                {
-                    if (pass == 0) { px ((float) (x + c - 1), (float) (y + r), 1, 1, 3); px ((float) (x + c + 1), (float) (y + r), 1, 1, 3);
-                                     px ((float) (x + c), (float) (y + r - 1), 1, 1, 3); px ((float) (x + c), (float) (y + r + 1), 1, 1, 3); }
-                    else px ((float) (x + c), (float) (y + r), 1, 1, 0);
-                }
-}
-
-int TurtleScene::drawTurtle (int cx, int m)
-{
-    const bool isSleep = m == sleep, isTurbo = m == turbo;
-    int bob = 0;
-    if (isSleep) bob = std::sin (t * 2.2f) > 0.7f ? 1 : 0;
-    else if (m != chill) bob = (int) std::lround (std::abs (std::sin (phase)));
-    const int base = isSleep ? GY - 3 + bob : GY - 7 - bob;
-    if (boost > 0.02f) fire (cx, base, boost);
-    legs (cx, base, isSleep);
-    px ((float) (cx - 16), (float) (base - 1), 3, 2, 0); px ((float) (cx - 17), (float) base, 1, 1, 0); px ((float) (cx - 15), (float) (base - 1), 1, 1, 2);
-    shell (cx, base);
-    if (isSleep) { headX = cx + 13; headAsleep (headX, GY - 1); }
-    else
-    {
-        const int lean = (m == run || isTurbo) ? 2 : 0;
-        headX = cx + 14 + lean;
-        headAwake (headX, base - 11 + (isTurbo ? -1 : 0) + (m == chill ? 2 : 0), m, blink > 0, isTurbo);
-    }
-    return base;
 }
 
 void TurtleScene::step (float dt)
 {
+    dt = std::min (dt, 0.05f);
     t += dt;
-    const float s = speed;
-    const auto m = moodOf (s);
-    mood = m;
-    const float v = (m == sleep) ? 0.0f : groundSpeed (s);
-    scroll += v * dt;
-    phase += v * dt * 0.27f;   // the legs step with the ground, so the feet never skate
-    boost = juce::jlimit (0.0f, 1.0f, (s - 1.15f) / 0.35f);
+    shown += (speed - shown) * toward (dt, 0.13f);        // quick to answer, never a jump
+    const float s = shown, v = groundSpeed (s), wanted = ramp (1.38f, 2.0f, s);
+    power += (wanted - power) * toward (dt, wanted > power ? 0.16f : 0.50f);   // fire takes, and dies down slowly
+    scroll += (double) (v * dt);
     noise.step (dt, H);
-    if (blink > 0) blink -= dt;
-    else if (rng.nextFloat() < dt * 0.35f) blink = 0.12f;
+    if ((nextBlink -= dt) <= 0) { blink = 0.12f; nextBlink = 1.6f + rng.nextFloat() * 3.4f; }
+    blink = std::max (0.0f, blink - dt);
 
-    pix.fill (3);   // sky
+    static constexpr float limits[] = { 0.88f, 1.05f, 1.36f, 1.70f };
+    while (word < 4 && s > limits[word] + 0.02f) ++word;
+    while (word > 0 && s < limits[word - 1] - 0.02f) --word;
 
-    // clouds
-    const float clouds[3][2] = { { 14, 10 }, { 60, 17 }, { 100, 7 } };
-    for (auto& c : clouds)
+    pix.fill (3);
+    landscape (s, v);
+    moveBits (dt, v);
+    turtle (s, v, dt);
+}
+
+//------------------------------ the world goes by, each layer at its own pace
+void TurtleScene::landscape (float s, float v)
+{
+    const auto away = [this] (double pace, double wrap) { return (float) std::fmod (scroll * pace, wrap); };
+
+    // clouds, far away
+    for (int i = 0; i < 4; ++i)
     {
-        const float x = fmodPos (c[0] - scroll * 0.2f, (float) W + 30) - 20;
-        px (x, c[1], 14, 3, 2);
-        px (x + 3, c[1] - 2, 7, 2, 2);
+        const int x = whole (fmodPos ((float) i * 41.0f + 9.0f - away (0.06, 164.0), 164.0f)) - 24, y = 9 + (i * 7) % 13, w = 11 + (i * 5) % 7;
+        px (x, y, w, 2, 2); px (x + 3, y - 1, w - 6, 1, 2); px (x + 5, y - 2, w - 10, 1, 2);
     }
-    // hills
+    // two rows of hills
+    const float far = away (0.14, 1256.637), close = away (0.38, 1256.637);
     for (int x = 0; x < W; ++x)
     {
-        const float wx = (float) x + scroll * 0.45f;
-        const int h = (int) std::lround (7 + 4 * std::sin (wx * 0.05f) + 3 * std::sin (wx * 0.13f));
-        px ((float) x, (float) (GY - h), 1, h, 2);
+        const float a = (float) x + far, b = (float) x + close;
+        const int h1 = whole (13 + 4 * std::sin (a * 0.045f) + 2 * std::sin (a * 0.11f)), h2 = whole (6 + 3 * std::sin (b * 0.06f) + 2 * std::sin (b * 0.145f));
+        for (int y = GY - h1; y < GY - h2; ++y) if (((x + y) & 1) == 0) px (x, y, 1, 1, 2);
+        px (x, GY - h2, 1, h2, 2);
     }
-    // speed lines
-    if (s > 1.05f)
+    // lines of wind, longer and more of them the faster it goes
+    const float wind = ramp (1.12f, 1.9f, s);
+    for (int i = 0; i < 11; ++i)
     {
-        const int n = (int) std::lround ((s - 1.05f) * 26);
-        for (int i = 0; i < n; ++i)
-        {
-            const float y = (float) (6 + (i * 37) % 38), len = 6 + (s - 1) * 30, wrap = (float) W + 24;
-            const float x = (float) W - fmodPos (scroll * 2.2f + (float) i * 53, wrap);
-            px (x, y, (int) len, 1, (i % 3) ? 2 : 1);
-        }
+        const float mine = juce::jlimit (0.0f, 1.0f, wind * 11.0f - (float) i);
+        if (mine <= 0) continue;
+        const float pace = 1.5f + (float) ((i * 5) % 7) * 0.17f, len = (5 + 24 * wind) * mine;
+        const float x = 150.0f - fmodPos ((float) (std::fmod (scroll * pace, 190.0)) + (float) i * 53.0f, 190.0f);
+        px (whole (x), 11 + (i * 17) % 35, whole (len), 1, i % 3 == 0 ? 1 : 2);
     }
-    // ground
+    // ground: what stands on it, stones, tracks. At speed it smears
+    const int smear = whole (juce::jlimit (0.0f, 7.0f, (v - 50.0f) / 18.0f));
     px (0, GY, W, 1, 0);
     px (0, GY + 1, W, H - GY - 1, 1);
-    for (int i = 0; i < 12; ++i)
+    const auto first = (int64_t) std::floor (scroll / 19.0);
+    for (int64_t n = first; n < first + 9; ++n)
     {
-        const float x = fmodPos ((float) (i * 29) - scroll, (float) W);
-        px (x, (float) (GY + 3 + (i * 5) % 9), 2, 1, 0);
-        px (x + 9, (float) (GY + 7 + (i * 3) % 6), 1, 1, 2);
+        const auto h = hash (n);
+        const int x = (int) std::floor ((double) n * 19.0 - scroll) + (int) (h % 11);
+        const int kind = (int) (h >> 8) % 5;
+        if (kind == 0) { px (x, GY - 5, 2 + smear / 2, 5, 1); px (x - 2, GY - 4, 1, 2, 1); px (x - 2, GY - 2, 3, 1, 1); px (x + 3 + smear / 2, GY - 5, 1, 2, 1); px (x + 2, GY - 3, 2 + smear / 2, 1, 1); }      // cactus
+        else if (kind < 3) { px (x, GY - 2, 1 + smear, 2, 1); px (x + 2, GY - 3, 1 + smear, 3, 1); px (x + 4, GY - 1, 1 + smear, 1, 1); }                                                                          // grass
+        px (x + 5, GY + 2 + (int) (h >> 12) % 3, 3 + smear, 1, 0);
+        px (x + 13, GY + 3 + (int) (h >> 16) % 3, 2 + smear, 1, 2);
     }
+}
 
-    // turtle (+ flames)
-    const float tremble = std::max (0.0f, boost - 0.4f) * 1.7f;
-    const int cx = (int) std::lround (44 + (s - 0.5f) * 20 + std::sin (t * 40) * tremble);
-    const int shake = (int) std::lround (std::sin (t * 55) * tremble);
-    // draw turtle with vertical shake by temporarily offsetting GY-based drawing
-    yOff = shake;
-    const int base = drawTurtle (cx, m);
-    yOff = 0;
+//------------------------------ particles
+void TurtleScene::moveBits (float dt, float v)
+{
+    for (auto& f : flames)
+        if (f.life > 0) { f.life -= dt; f.x += f.vx * dt; f.y += (f.vy + 9.0f * std::sin (t * 11.0f + f.spin)) * dt; f.vx *= 1.0f - 1.1f * dt; f.vy -= 14.0f * dt; }
+    for (auto& f : sparks)
+        if (f.life > 0) { f.life -= dt; f.x += f.vx * dt; f.y += (f.vy + 16.0f * std::sin (t * 13.0f + f.spin)) * dt; f.vy += 10.0f * dt; }
+    for (auto& f : puffs)
+        if (f.life > 0) { f.life -= dt; f.x -= v * 0.72f * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy *= 1.0f - 2.0f * dt; f.size += 3.6f * dt; }
+}
 
-    // particles
-    if (s > 1.05f && rng.nextFloat() < dt * (s - 1.05f) * 70.0f)
-        parts.push_back ({ 0, (float) (cx - 9), (float) (GY - 2), -v * 0.6f - 10, -6, 0.5f });
-    if (s > 1.2f && rng.nextFloat() < dt * (s - 1.1f) * 16.0f)
-        parts.push_back ({ 1, (float) (headX + 2), (float) (base - 12), -25, -18, 0.7f });
-    if (m == sleep)
+// Fuel: a steady flow, never a throw of the dice per frame, so the flame does not flicker
+void TurtleScene::burn (float dt, float s, float x, float y)
+{
+    if (power > 0.025f) oweFlames += dt * (70.0f + 150.0f * power);      // it lights as a small steady flame
+    while (oweFlames >= 1.0f)
     {
-        zTimer -= dt;
-        if (zTimer <= 0) { zTimer = 1.1f; parts.push_back ({ 2, (float) (headX + 11), (float) (GY - 16), 6, -9, 2.6f, 2.6f, rng.nextFloat() * 6 }); }
+        oweFlames -= 1.0f;
+        auto& f = fresh (flames);
+        const float side = rng.nextFloat() * 2 - 1;
+        f.life = f.life0 = (0.15f + 0.23f * power) * (0.55f + 0.75f * rng.nextFloat()) * (1.15f - 0.55f * std::abs (side));
+        f.x = x + rng.nextFloat() * 2; f.y = y + side * (1.2f + 2.6f * power);
+        f.vx = -(42.0f + 105.0f * power) * (0.8f + 0.45f * rng.nextFloat()); f.vy = side * (4 + 9 * power);
+        f.size = (2.0f + 2.3f * power) * (0.75f + 0.5f * rng.nextFloat());
+        f.spin = rng.nextFloat() * 6.28f;
     }
-    else
-    {   // awake: the Zs go with the dream
-        zTimer = 0;
-        parts.erase (std::remove_if (parts.begin(), parts.end(), [] (const Part& p) { return p.kind == 2; }), parts.end());
-    }
-    if (m == chill && rng.nextFloat() < dt * 0.25f)
-        parts.push_back ({ 3, (float) (headX + 12), (float) (base - 14), 3, -6, 1.6f });
-
-    for (auto& p : parts)
+    oweSparks += dt * power * power * 26.0f;
+    while (oweSparks >= 1.0f)
     {
-        p.life -= dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        if (p.kind == 1) p.vy += 60 * dt;
-        if (p.life <= 0) continue;
-        if (p.kind == 0) { const int r = p.life > 0.25f ? 2 : 1; px (p.x, p.y - (float) r, r * 2, r, 2); }
-        else if (p.kind == 1) { px (p.x, p.y, 1, 2, 0); px (p.x, p.y - 1, 1, 1, 2); }
-        else if (p.kind == 2)
+        oweSparks -= 1.0f;
+        auto& f = fresh (sparks);
+        f.life = f.life0 = 0.35f + 0.5f * rng.nextFloat();
+        f.x = x - 4 - rng.nextFloat() * 14; f.y = y + (rng.nextFloat() * 2 - 1) * 5;
+        f.vx = -(60.0f + 80.0f * rng.nextFloat()) * (0.5f + 0.5f * s * 0.5f); f.vy = (rng.nextFloat() * 2 - 1.3f) * 22;
+        f.spin = rng.nextFloat() * 6.28f;
+    }
+}
+
+void TurtleScene::drawFire()
+{
+    bool any = false;
+    for (const auto& f : flames) any = any || f.life > 0;
+    if (any)
+    {
+        heat.fill (0);
+        for (const auto& f : flames)
         {
-            const float age = 1.0f - p.life / p.life0;
-            glyph ((int) std::lround (p.x + std::sin (t * 2 + p.ph) * 1.5f), (int) std::lround (p.y), age < 0.33f ? 5 : (age < 0.66f ? 7 : 9));
+            if (f.life <= 0) continue;
+            const float age = 1.0f - f.life / f.life0, r = f.size * (1.12f - 0.72f * age), hot = std::pow (1.0f - age, 0.7f);
+            for (int y = std::max (0, (int) std::floor (f.y - r)); y <= std::min (GY - 1, (int) std::ceil (f.y + r)); ++y)
+                for (int x = std::max (0, (int) std::floor (f.x - r)); x <= std::min (W - 1, (int) std::ceil (f.x + r)); ++x)
+                {
+                    const float dx = ((float) x - f.x) / (r * 1.25f), dy = ((float) y - f.y) / r, d = dx * dx + dy * dy;
+                    if (d < 1) heat[(size_t) (y * W + x)] += hot * (1 - d);
+                }
         }
-        else { px (p.x, p.y, 1, 4, 0); px (p.x - 2, p.y + 3, 2, 2, 0); px (p.x + 1, p.y, 2, 1, 0); }
+        // coarser than the rest: every tongue is built of blocks of 2 x 2
+        for (int y = 0; y < GY; y += 2)
+            for (int x = 0; x < W; x += 2)
+            {
+                const auto i = (size_t) (y * W + x);
+                const float h = 0.25f * (heat[i] + heat[i + 1] + heat[i + W] + heat[i + W + 1]);
+                if (h > 0.2f) px (x, y, 2, 2, h > 2.3f ? 4 : h > 1.2f ? 5 : h > 0.5f ? 6 : 7);
+            }
     }
-    parts.erase (std::remove_if (parts.begin(), parts.end(), [] (const Part& p) { return p.life <= 0; }), parts.end());
-    if (parts.size() > 200) parts.erase (parts.begin(), parts.begin() + (long) (parts.size() - 200));
+    for (const auto& f : sparks)
+        if (f.life > 0)
+        {
+            const float left = f.life / f.life0;
+            px (whole (f.x * 0.5f) * 2, whole (f.y * 0.5f) * 2, left > 0.4f ? 2 : 1, left > 0.4f ? 2 : 1, left > 0.6f ? 6 : 7);
+        }
+}
+
+void TurtleScene::drawDust()
+{
+    for (const auto& f : puffs)
+    {
+        if (f.life <= 0) continue;
+        const float left = f.life / f.life0;
+        const int cx = whole (f.x), cy = whole (f.y), r = whole (f.size);
+        for (int y = -r; y <= r; ++y)
+            for (int x = -r; x <= r; ++x)
+            {
+                const int at = (cy + y) * W + cx + x;
+                if (x * x + y * y > r * r + 1 || cy + y >= GY || cy + y < 0 || cx + x < 0 || cx + x >= W || pix[(size_t) at] > 3) continue;     // never over the fire
+                if (left < 0.6f && ((x + y + cx + cy) & 1) != 0) continue;             // it thins out before it goes
+                if (left < 0.3f && ((x + cx) & 1) != 0) continue;
+                px (cx + x, cy + y, 1, 1, x * x + y * y >= r * r - 1 && left > 0.35f && y > -r ? 1 : 3);
+            }
+    }
+}
+
+//------------------------------ the turtle
+void TurtleScene::makeShell()
+{
+    // one big plate in the middle, two on each side, and the rim. Drawn once and kept
+    const auto inside = [] (float x, float y) { return y <= 0 && (x * x) / (14.6f * 14.6f) + (y * y) / (13.2f * 13.2f) <= 1.0f; };
+    const auto line = [] (float px_, float py, float ax, float ay, float bx, float by)
+    {
+        const float u = juce::jlimit (0.0f, 1.0f, ((px_ - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) * (bx - ax) + (by - ay) * (by - ay)));
+        return std::hypot (px_ - ax - u * (bx - ax), py - ay - u * (by - ay));
+    };
+    static constexpr float seams[][4] = { { -4, -14, -7, -7 }, { 4, -14, 7, -7 }, { -7, -7, -4, 0 }, { 7, -7, 4, 0 }, { -7, -7, -16, -6 }, { 7, -7, 16, -6 } };
+    static constexpr float plates[][2] = { { 0, -7 }, { -10, -9 }, { 10, -9 }, { -10, -3 }, { 10, -3 } };
+    shellPix.fill (255);
+    const auto put = [this] (int x, int y, int c) { if (x >= 0 && x < SW && y >= 0 && y < SH) shellPix[(size_t) (y * SW + x)] = (uint8_t) c; };
+    for (int y = -14; y <= 0; ++y)
+        for (int x = -16; x <= 16; ++x)
+        {
+            const auto fx = (float) x, fy = (float) y;
+            if (! inside (fx, fy)) continue;
+            int c = 2;
+            if (! inside (fx - 1, fy) || ! inside (fx + 1, fy) || ! inside (fx, fy - 1)) c = 0;
+            else
+            {
+                float d = 9, near = 99; int k = 0;
+                for (const auto& q : seams) d = std::min (d, line (fx, fy, q[0], q[1], q[2], q[3]));
+                for (int i = 0; i < 5; ++i) if (const float e = std::hypot (fx - plates[i][0], (fy - plates[i][1]) * 1.3f); e < near) { near = e; k = i; }
+                const float rx = fx - plates[k][0], ry = fy - plates[k][1];
+                if (d < 0.62f) c = 0;
+                else if (rx + ry * 1.2f < -2.4f && near < 5.4f) c = 3;
+                else if (rx + ry * 1.2f > 2.6f || d < 1.4f) c = 1;
+            }
+            put (x + 16, y + 14, c);
+        }
+    for (int x = -15; x <= 15; ++x) { put (x + 16, 15, (x + 15) % 5 == 0 ? 0 : 3); put (x + 16, 14, 0); put (x + 16, 16, (x + 15) % 5 == 0 ? 0 : 2); if (std::abs (x) < 15) put (x + 16, 17, 0); }
+    put (0, 15, 0); put (0, 16, 0); put (32, 15, 0); put (32, 16, 0);
+}
+
+void TurtleScene::shell (int cx, int base, float tilt)
+{
+    for (int x = 0; x < SW; ++x)
+    {
+        const int down = whole ((float) (x - 16) / 16.0f * tilt);
+        for (int y = 0; y < SH; ++y)
+            if (const auto c = shellPix[(size_t) (y * SW + x)]; c != 255) px (cx + x - 16, base - 15 + y + down, 1, 1, c);
+    }
+}
+
+// From under the shell to the foot, always in one piece: the knee bends as far as it has to
+void TurtleScene::leg (float hipX, float hipY, float footX, float footY, bool front, bool near)
+{
+    const float reach = std::hypot (footX - hipX, footY - hipY), spare = std::sqrt (std::max (0.0f, 9.5f * 9.5f - reach * reach)) * 0.55f;
+    const float kneeX = (hipX + footX) * 0.5f + (front ? spare : -spare) * 0.8f, kneeY = (hipY + footY) * 0.5f - spare * 0.15f;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float u = (float) i / 10, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
+            const float x = a * hipX + b * kneeX + c * footX, y = a * hipY + b * kneeY + c * (footY - 1);
+            disc (x, y, mix (2.5f, 1.35f, u) + (pass == 0 ? 0.95f : 0.0f), pass == 0 || ! near ? 0 : 1);
+        }
+    const int fx = whole (footX), fy = whole (footY);
+    px (fx - 2, fy - 1, 6, 2, 0);
+    if (near) px (fx - 1, fy - 1, 4, 1, 2);
+}
+
+void TurtleScene::head (int hx, int hy, float s)
+{
+    // hx, hy: top left corner of a 13 x 10 head
+    static const char* const shape[10] = { "...000000....", "..03333220...", ".0333222220..", "0332222222200", "0322222222220", "0322222222220", "0222222222220", ".02222222110.", "..021111110..", "...0000000..." };
+    for (int y = 0; y < 10; ++y) for (int x = 0; x < 13; ++x) if (shape[y][x] != '.') px (hx + x, hy + y, 1, 1, shape[y][x] - '0');
+    const int ex = hx + 7, ey = hy + 2;
+    if (blink > 0) px (ex - 1, ey + 2, 4, 1, 0);
+    else
+    {
+        px (ex - 1, ey, 4, 4, 3);                                                               // the white, and a big pupil looking ahead
+        px (ex + 1, ey, 2, 4, 0); px (ex, ey + 1, 1, 2, 0); px (ex + 1, ey + 1, 1, 1, 3);
+        if (s < 0.86f) { px (ex - 1, ey - 1, 4, 2, 2); px (ex - 1, ey + 1, 4, 1, 0); }          // heavy lid
+        else if (s > 1.22f) { px (ex - 2, ey - 1, 2, 1, 0); px (ex, ey, 2, 1, 0); px (ex + 2, ey + 1, 1, 1, 0); }     // brow down, set on it
+    }
+    px (hx + 11, hy + 4, 1, 1, 0);
+    if (s < 0.86f) px (hx + 7, hy + 7, 4, 1, 0);
+    else if (s < 1.45f) { px (hx + 7, hy + 7, 4, 1, 0); px (hx + 6, hy + 6, 1, 1, 0); }
+    else { px (hx + 6, hy + 6, 6, 1, 0); px (hx + 7, hy + 7, 4, 1, 3); px (hx + 7, hy + 8, 4, 1, 0); }                 // teeth
+}
+
+void TurtleScene::turtle (float s, float v, float dt)
+{
+    const float run = ramp (1.03f, 1.42f, s), slow = 1.0f - ramp (0.55f, 0.98f, s), flat = ramp (1.45f, 2.0f, s);
+    // stride: how far a foot travels on the ground, and what part of the time it is down.
+    // The pace of the legs comes out of those two and the ground, so a planted foot never slides
+    const float half = mix (mix (3.4f, 3.0f, slow), 7.2f, run) + flat, duty = mix (mix (0.64f, 0.72f, slow), 0.40f, run), lift = mix (mix (2.4f, 1.6f, slow), 4.6f, run);
+    gait = fmodPos (gait + v * dt * duty / (2 * half), 1.0f);
+    sway += dt * mix (0.5f, 1.3f, run);
+    const float two = juce::MathConstants<float>::twoPi;
+    const float bob = mix (0.55f * std::sin (two * 2 * gait), 1.25f * std::sin (two * gait + 0.6f), run) + 0.25f * std::sin (sway * 2.1f);
+    const float shake = flat * 0.55f * std::sin (t * 71.0f) * std::sin (t * 23.0f);            // under a pixel: felt, not seen
+    const float cxf = 48.0f + 12.0f * (s - 0.5f) + 14.0f * flat + 0.8f * std::sin (sway * 1.7f) * run;
+    const int cx = whole (cxf), base = whole ((float) GY - 6.4f - 1.4f * (1 - slow) - 0.8f * run + bob + shake);
+    const float tilt = 1.5f * run + 0.8f * run * std::sin (two * gait + 2.0f) - 0.5f * slow;
+
+    const float tailX = (float) cx - 16.5f, fireY = (float) base - 3.0f - tilt * 0.8f;
+    burn (dt, s, tailX - 1.0f, fireY);
+    drawFire();
+
+    // front near, back near, front far, back far. Walking: crossed pairs. Running: the front ones together, then the back ones
+    const float offset[4] = { 0.0f, 0.5f, mix (0.5f, 0.16f, run), mix (1.0f, 0.66f, run) };
+    const float hipX[4] = { 9.0f, -9.0f, 12.0f, -6.0f };
+    for (const int i : { 3, 2, 1, 0 })
+    {
+        const float p = fmodPos (gait + offset[i], 1.0f);
+        const bool down = p < duty;
+        float x, y = 0;
+        if (down) x = half * (1 - 2 * p / duty);
+        else { const float u = (p - duty) / (1 - duty); x = half * (2 * u * u * (3 - 2 * u) - 1); y = -lift * std::sin (juce::MathConstants<float>::pi * std::pow (u, 0.8f)); }
+        const bool front = i % 2 == 0, near = i < 2;
+        const float hx = (float) cx + hipX[i], hy = (float) base + 0.5f + tilt * hipX[i] / 16.0f, fx = hx + x + (front ? 1.0f : -1.0f) * run, fy = (float) GY - 1 + y;
+        leg (hx, hy, fx, fy, front, near);
+        if (down && ! legs[(size_t) i].down && s > 1.1f)
+        {   // it lands: dust, more of it the harder it hits
+            const float hit = ramp (1.1f, 1.7f, s);
+            for (int k = 0; k < 1 + whole (hit * (near ? 1.6f : 0.6f)); ++k)
+            {
+                auto& f = fresh (puffs);
+                f.life = f.life0 = 0.26f + 0.3f * hit * (0.6f + 0.6f * rng.nextFloat());
+                f.x = fx - 2 - rng.nextFloat() * 3; f.y = (float) GY - 1.5f - rng.nextFloat() * 1.5f;
+                f.vx = 14 * rng.nextFloat(); f.vy = -(6 + 13 * hit * rng.nextFloat()); f.size = 0.6f + 1.0f * hit * rng.nextFloat();
+            }
+        }
+        legs[(size_t) i].down = down;
+    }
+
+    // tail
+    const int wag = whole (std::sin (two * gait) * mix (0.6f, 1.2f, run) - run), tx = cx - 16, ty = whole ((float) base - 1.0f - tilt);
+    px (tx - 2, ty - 1, 4, 4, 0); px (tx - 5, ty + wag, 4, 2, 0); px (tx - 2, ty, 4, 2, 2); px (tx - 4, ty + wag, 2, 1, 2);
+
+    // neck and head: hanging when slow, stretched out into the wind when fast, always a little late on the body
+    const float late = mix (0.5f, 1.1f, run) * std::sin (two * (run > 0.5f ? 1.0f : 2.0f) * gait - 0.9f);
+    const float hx = (float) cx + mix (mix (15.5f, 14.0f, slow), 18.5f, run) + 1.5f * flat, hy = (float) base - mix (mix (13.0f, 8.0f, slow), 10.5f, run) + 1.5f * flat + tilt * 0.6f + late;
+    const float nx = (float) cx + 11.0f, ny = (float) base - 3.0f + tilt * 0.7f, mx = hx + 4.5f, my = hy + 6.0f;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i <= 8; ++i) { const float u = (float) i / 8; disc (mix (nx, mx, u), mix (ny, my, u) + 1.2f * std::sin (u * 3.14f), 2.5f + (pass == 0 ? 0.95f : 0.0f), pass == 0 ? 0 : 2); }
+    shell (cx, base, tilt);
+    head (whole (hx), whole (hy), s);
+    drawDust();
 }
 
 void TurtleScene::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
-    const float dt = (float) std::min (0.1, (now - lastMs) / 1000.0);
+    const float dt = (float) ((now - lastMs) / 1000.0);
     lastMs = now;
+    if (getPeer() != nullptr && ! isShowing()) return;          // the window is hidden: no work
     step (dt);
     repaint();
 }
@@ -332,30 +368,31 @@ void TurtleScene::paint (juce::Graphics& g)
     const auto box = LcdPanel::areaFor (b, W, H);
     const int scale = LcdPanel::scaleFor (b, W, H), ox = box.getX(), oy = box.getY(), sw = box.getWidth();
     g.fillAll (kPal[3]);
-    panel.drawPixels (g, box, pix.data(), W, H, kPal, noise);
+    panel.drawPixels (g, box, pix.data(), W, H, kPal, noise, kColours);
 
-    static const char* labels[] = { "ZZZ...", "CHILL", "WALK", "RUN!", "TURBO!!" };
     g.setColour (kPal[0]);
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), (float) scale * 5.0f, juce::Font::bold));
-    g.drawText (labels[(int) mood], ox + scale * 3, oy + scale * 2, sw / 2, scale * 7, juce::Justification::topLeft);
+    g.drawText (kWords[word], ox + scale * 3, oy + scale * 2, sw / 2, scale * 7, juce::Justification::topLeft);
+    const float st = 12.0f * std::log2 (std::max (0.01f, speed));       // what the speed does to the pitch
+    g.drawText ((st > 0.005f ? "+" : "") + juce::String (std::abs (st) < 0.005f ? 0.0f : st, 2) + " ST", ox + sw / 2, oy + scale * 2, sw / 2 - scale * 3, scale * 7, juce::Justification::topRight);
 
     const auto area = box.toFloat();
     const float S = (float) scale;
 
     noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 
-    panel.drawStatic (g, b, [&] (juce::Graphics& g)
+    panel.drawStatic (g, b, [&] (juce::Graphics& o)
     {
     // the gaps between LCD pixels
-    g.setColour (kPal[0].withAlpha (0.07f));
-    for (int x = 1; x < W; ++x) g.fillRect (area.getX() + (float) x * S, area.getY(), 1.0f, area.getHeight());
-    for (int y = 1; y < H; ++y) g.fillRect (area.getX(), area.getY() + (float) y * S, area.getWidth(), 1.0f);
+    o.setColour (kPal[0].withAlpha (0.07f));
+    for (int x = 1; x < W; ++x) o.fillRect (area.getX() + (float) x * S, area.getY(), 1.0f, area.getHeight());
+    for (int y = 1; y < H; ++y) o.fillRect (area.getX(), area.getY() + (float) y * S, area.getWidth(), 1.0f);
 
     // uneven, aging backlight
     juce::ColourGradient vig (kPal[0].withAlpha (0.0f), area.getCentreX() - area.getWidth() * 0.1f, area.getCentreY(),
                               kPal[0].withAlpha (0.22f), area.getX(), area.getY(), true);
-    g.setGradientFill (vig);
-    g.fillRect (area);
+    o.setGradientFill (vig);
+    o.fillRect (area);
 
     // glare on the glass
     juce::Path glare;
@@ -364,7 +401,7 @@ void TurtleScene::paint (juce::Graphics& g)
     glare.lineTo (area.getX() + area.getWidth() * 0.15f, area.getBottom());
     glare.lineTo (area.getX(), area.getBottom());
     glare.closeSubPath();
-    g.setColour (juce::Colours::white.withAlpha (0.06f));
-    g.fillPath (glare);
+    o.setColour (juce::Colours::white.withAlpha (0.06f));
+    o.fillPath (glare);
     });
 }

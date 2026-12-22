@@ -48,7 +48,7 @@ public:
     {
         if (turbo || writePos == 0 || lagSamples() <= 0.5) return;      // the turbo is always in time
         if (targetSpeed > 1.0005) turbo = true;
-        else jumpTo ((double) (writePos - delay));
+        else jumpTo ((double) (writePos - 1 - delay));
     }
 
     // The same, when what is arriving now (or that many samples later) reaches the output.
@@ -60,7 +60,7 @@ public:
         pending = -1;
         for (auto& c : tape) std::fill (c.begin(), c.end(), 0.0f);
         writePos = 0;
-        readPos = -(double) delay;
+        readPos = -1.0 - (double) delay;
         speed = targetSpeed;
         mainGain = 1.0;
         for (auto& v : old) v.gain = 0.0;
@@ -106,7 +106,7 @@ private:
             ++writePos;
 
             speed += (targetSpeed - speed) * smoothCoef;
-            const double newest = (double) (writePos - delay);
+            const double newest = (double) (writePos - 1 - delay);
             const double oldest = (double) (writePos - capacity + 2);
 
             readPos += speed;
@@ -118,6 +118,8 @@ private:
                 else { readPos = newest; mainGain = 1.0; }
             }
             if (! turbo) readPos = std::min (readPos, newest);
+            // two minutes behind: the tape is full. Go back to now, gently, rather than fall off its end
+            if (! turbo && speed < 1.0 && mainGain >= 1.0 && readPos < oldest + 2.0 / fadeStep) jumpTo (newest);
             // while it hands over to the turbo the tape may run on: 25 ms of it are already there
             readPos = std::clamp (readPos, oldest, (double) writePos - 3.0);
             turboGain = std::clamp (turboGain + (turbo ? fadeStep : -fadeStep), 0.0, 1.0);
@@ -152,7 +154,7 @@ private:
 
     struct Head { double pos = 0.0, speed = 1.0, gain = 0.0; };
 
-    double lagSamples() const { return (double) (writePos - delay) - readPos; }
+    double lagSamples() const { return (double) (writePos - 1 - delay) - readPos; }
 
     float at (const std::vector<float>& t, int64_t k) const { return k < 0 ? 0.0f : t[(size_t) (k % capacity)]; }
 

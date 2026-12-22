@@ -5,7 +5,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     ReelXSpeedProcessor proc;
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-    const float speeds[] = { 1.0f, 0.55f, 0.75f, 1.2f, 1.45f };
+    const float speeds[] = { 1.0f, 0.5f, 1.25f, 1.5f, 2.0f };
     for (float s : speeds)
     {
         proc.apvts.getParameter ("speed")->setValueNotifyingHost (proc.apvts.getParameter ("speed")->convertTo0to1 (s));

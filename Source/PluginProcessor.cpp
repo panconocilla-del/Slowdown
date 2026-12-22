@@ -7,7 +7,12 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "speed", 1 }, "Speed",
-        juce::NormalisableRange<float> (ReelXSpeedProcessor::kMin, ReelXSpeedProcessor::kMax, 0.0f),
+        // 1x sits in the middle: half a turn down to an octave below, half a turn up to an octave above.
+        // From 1x down it is the same scale as in version 0.x, so older automation still means the same there
+        juce::NormalisableRange<float> (ReelXSpeedProcessor::kMin, ReelXSpeedProcessor::kMax,
+            [] (float, float, float n) { return n <= 0.5f ? 0.5f + n : 2.0f * n; },
+            [] (float, float, float v) { return v <= 1.0f ? v - 0.5f : 0.5f * v; },
+            [] (float a, float b, float v) { return juce::jlimit (a, b, v); }),
         1.0f,
         juce::AudioParameterFloatAttributes()
             .withLabel ("x")

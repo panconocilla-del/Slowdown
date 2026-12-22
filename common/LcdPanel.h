@@ -19,11 +19,12 @@ public:
         return { (b.getWidth() - W * s) / 2, (b.getHeight() - H * s) / 2, W * s, H * s };
     }
 
-    void drawPixels (juce::Graphics& g, juce::Rectangle<int> area, const uint8_t* pix, int W, int H, const juce::Colour* pal, const LcdNoise& noise)
+    void drawPixels (juce::Graphics& g, juce::Rectangle<int> area, const uint8_t* pix, int W, int H, const juce::Colour* pal, const LcdNoise& noise, int colours = 4)
     {
         if (! small.isValid()) small = juce::Image (juce::Image::RGB, W, H, false, juce::SoftwareImageType());
         {
-            const juce::PixelRGB ink[4] = { rgb (pal[0]), rgb (pal[1]), rgb (pal[2]), rgb (pal[3]) };
+            juce::PixelRGB ink[8];
+            for (int i = 0; i < std::min (colours, 8); ++i) ink[i] = rgb (pal[i]);
             juce::Image::BitmapData bd (small, juce::Image::BitmapData::writeOnly);
             for (int y = 0; y < H; ++y)
             {

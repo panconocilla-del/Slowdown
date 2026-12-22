@@ -33,7 +33,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> lagSeconds { 0.0f };
 
-    static constexpr float kMin = 0.5f, kMax = 1.5f;
+    static constexpr float kMin = 0.5f, kMax = 2.0f;
 
 private:
     Varispeed engine;

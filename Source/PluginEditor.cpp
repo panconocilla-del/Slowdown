@@ -4,7 +4,6 @@
 namespace
 {
     const juce::Colour ledOn (0xffe8251a), amberHot (0xffffe296), amberGlow (0xffffa028);
-    constexpr float kRange = ReelXSpeedProcessor::kMax - ReelXSpeedProcessor::kMin;
     constexpr float pi = juce::MathConstants<float>::pi;
 
     // Panel and knob are 3D renders at 2x; they are drawn at half size so HiDPI screens stay sharp
@@ -72,7 +71,9 @@ void SpeedKnob::mouseDrag (const juce::MouseEvent& e)
         return;
     }
     if (e.position.y == dragStartY && value == dragStartValue) return;
-    set (tidy (dragStartValue + (dragStartY - e.position.y) / 130.0f * kRange * (fine ? 0.1f : 1.0f), fine), true);
+    // 200 pixels for the whole turn
+    const float n = param.convertTo0to1 (dragStartValue) + (dragStartY - e.position.y) / 200.0f * (fine ? 0.1f : 1.0f);
+    set (tidy (param.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, n)), fine), true);
 }
 
 void SpeedKnob::mouseUp (const juce::MouseEvent&)
@@ -105,7 +106,7 @@ void SpeedKnob::paint (juce::Graphics& g)
 {
     // the scale is printed on the panel; the knob is the machined aluminium render
     const auto c = getLocalBounds().toFloat().getCentre();
-    const float norm = (value - ReelXSpeedProcessor::kMin) / kRange;
+    const float norm = param.convertTo0to1 (value);
     const float angDeg = -135.0f + 270.0f * norm;
     const auto& strip = knobStrip();
     const float S = (float) kSprite2x * 0.5f;                       // logical size
@@ -126,6 +127,63 @@ void SpeedKnob::paint (juce::Graphics& g)
         g.setColour (amberGlow.withAlpha (0.8f));
         g.drawEllipse (c.x - S * 0.42f, c.y - S * 0.42f, S * 0.84f, S * 0.84f, 2.0f);
     }
+}
+
+//============================== the number
+SpeedValue::SpeedValue()
+{
+    setWantsKeyboardFocus (true);
+    setMouseCursor (juce::MouseCursor::IBeamCursor);
+}
+bool SpeedValue::keyPressed (const juce::KeyPress& k)
+{
+    if (! k.isKeyCode (juce::KeyPress::returnKey)) return false;
+    type();
+    return true;
+}
+void SpeedValue::paint (juce::Graphics& g)
+{
+    if (hasKeyboardFocus (false)) { g.setColour (amberGlow.withAlpha (0.8f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f, 2.0f); }
+}
+bool SpeedValue::read (const juce::String& typed, float& speed)
+{
+    const auto s = typed.trim().toLowerCase().replaceCharacter (',', '.');
+    if (! s.containsAnyOf ("0123456789")) return false;
+    const double n = s.getDoubleValue();
+    const double v = s.contains ("st") ? std::pow (2.0, n / 12.0) : s.containsChar ('%') ? n / 100.0 : n;
+    if (! std::isfinite (v) || v <= 0) return false;
+    speed = (float) juce::jlimit ((double) ReelXSpeedProcessor::kMin, (double) ReelXSpeedProcessor::kMax, v);
+    return true;
+}
+void SpeedValue::type()
+{
+    box = std::make_unique<juce::TextEditor>();
+    box->setFont (readoutFont (28.0f));
+    box->setJustification (juce::Justification::centred);
+    box->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0a0806));
+    box->setColour (juce::TextEditor::textColourId, amberHot);
+    box->setColour (juce::TextEditor::outlineColourId, amberGlow);
+    box->setColour (juce::TextEditor::focusedOutlineColourId, amberGlow);
+    box->setColour (juce::CaretComponent::caretColourId, amberHot);
+    box->setText (juce::String (get(), 3), false);
+    box->setBounds (getLocalBounds());
+    addAndMakeVisible (*box);
+    box->selectAll();
+    box->grabKeyboardFocus();
+    // the box may not be destroyed from inside its own callback
+    auto close = [safe = juce::Component::SafePointer<SpeedValue> (this)] (bool keep)
+    {
+        if (safe == nullptr || safe->box == nullptr) return;
+        float v = 1.0f;
+        const bool good = keep && read (safe->box->getText(), v);
+        safe->box->onReturnKey = safe->box->onEscapeKey = safe->box->onFocusLost = nullptr;
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->box.reset(); });
+        safe->box->setVisible (false);
+        if (good) safe->set (v);
+    };
+    box->onReturnKey = [close] { close (true); };
+    box->onFocusLost = [close] { close (true); };
+    box->onEscapeKey = [close] { close (false); };
 }
 
 //============================== LCD keys
@@ -163,7 +221,7 @@ namespace
         { "HALF TIME", 0.50f, 2 },
         { "STUMBLE",   0.70f, 1 },
         { "SPED UP",   1.20f, 0 },
-        { "TURBO",     1.50f, 0 },
+        { "TURBO",     2.00f, 0 },
     };
     const char* const kSyncNames[] = { "OFF", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS" };
 }
@@ -176,6 +234,11 @@ ReelXSpeedEditor::ReelXSpeedEditor (ReelXSpeedProcessor& p)
     addAndMakeVisible (knob);
     addAndMakeVisible (presetKey);
     addAndMakeVisible (syncKey);
+    addAndMakeVisible (number);
+    number.get = [this] { return knob.getValue(); };
+    number.set = [this] (float v) { setParam ("speed", v); };
+    number.setTitle ("Speed value");
+    number.setTooltip ("Double-click to type a speed (0.873) or semitones (-3 st)");
     presetKey.setTitle ("Preset");
     syncKey.setTitle ("Sync");
     presetKey.setTooltip ("Ready-made settings");
@@ -201,6 +264,7 @@ void ReelXSpeedEditor::resized()
     valueArea = right.removeFromBottom (78);
     knobArea = right;
     knob.setBounds (knobArea);
+    number.setBounds (474, 228, 148, 46);
 }
 
 void ReelXSpeedEditor::setParam (const char* id, float value)

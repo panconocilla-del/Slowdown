@@ -28,6 +28,23 @@ private:
     bool held = false, fine = false;
 };
 
+// The amber number: double-click (or Enter) to type a speed, or semitones ("-3 st")
+class SpeedValue : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    SpeedValue();
+    std::function<float()> get;
+    std::function<void (float)> set;
+    void mouseDoubleClick (const juce::MouseEvent&) override { type(); }
+    bool keyPressed (const juce::KeyPress&) override;
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost (FocusChangeType) override { repaint(); }
+    void paint (juce::Graphics&) override;
+    static bool read (const juce::String& typed, float& speed);
+    void type();
+    std::unique_ptr<juce::TextEditor> box;
+};
+
 // A soft key printed on the LCD: shows a text, opens a menu
 class LcdKey : public juce::Component, public juce::SettableTooltipClient
 {
@@ -61,6 +78,7 @@ private:
     ReelXSpeedProcessor& proc;
     TurtleScene scene;
     SpeedKnob knob;
+    SpeedValue number;
     LcdKey presetKey, syncKey;
     juce::TooltipWindow tips { this, 600 };
     juce::Rectangle<int> screenArea, valueArea, knobArea;
