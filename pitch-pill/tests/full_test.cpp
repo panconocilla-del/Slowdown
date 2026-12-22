@@ -53,33 +53,32 @@ static void controls()
 
     for (auto [v, se, ce] : { std::tuple<double, int, double> { -12, -12, 0 }, { -11.75, -11, -75 }, { -10.38, -10, -38 }, { -8.98, -8, -98 }, { -12.34, -12, -34 }, { -0.15, 0, -15 }, { 0, 0, 0 }, { 7.43, 7, 43 }, { 12, 12, 0 }, { -24, -24, 0 }, { 24, 24, 0 } })
     {   // by dragging the fader to that height
-        const float c = k->capY(); k->mouseDown (ev (k, c + 5)); const float in = c < (top + bottom) / 2 ? 105.0f : -95.0f; k->mouseDrag (ev (k, c + in)); k->mouseDrag (ev (k, c + 5)); k->mouseDrag (ev (k, at (v) + 5)); k->mouseUp (ev (k, at (v) + 5)); pump (20); const auto q = PitchPillProcessor::split (st());
+        const float c = 200; const double was = st(); const float y = c - (float) ((v - was) * 10); k->mouseDown (ev (k, c)); k->mouseDrag (ev (k, (c + y) / 2)); k->mouseDrag (ev (k, y)); k->mouseUp (ev (k, y)); pump (20); const auto q = PitchPillProcessor::split (st());
         check (std::abs (st() - v) < 1e-9 && q.semitones == se && std::abs (q.cents - ce) < 1e-9 && agree(), "fader to " + juce::String (v, 2), juce::String (q.semitones) + " st " + juce::String (q.cents, 0) + " ct  " + juce::String (p.pitchRatio(), 4) + "x  " + juce::String (field ("Destination frequency")->get(), 1) + " Hz");
     }
     for (auto [v, x] : { std::pair<double, double> { -12, 0.5 }, { 0, 1 }, { 12, 2 }, { -24, 0.25 }, { 24, 4 } }) { field ("Semitones value")->set (v); if (p.pitchRatio() != x) check (false, "exact ratio at " + juce::String (v), juce::String (p.pitchRatio(), 9)); } check (true, "ratios at the octaves are exact: 0.25 0.5 1 2 4");
 
     // thousands of drags, slow and violent
-    int moves = 0, disagree = 0, onTouch = 0, back = 0, wrongWay = 0, dead = 0; double apart = 0; field ("Semitones value")->set (0);
+    int moves = 0, disagree = 0, onTouch = 0, back = 0, wrongWay = 0, dead = 0; field ("Semitones value")->set (0);
     for (int round = 0; round < 300; ++round)
     {
-        const double before = st(); float yy = top + r.nextFloat() * (bottom - top); const float hold = yy - k->capY();
+        const double before = st(); double model = before; float yy = top + r.nextFloat() * (bottom - top); const float hold = yy - k->capY();
         k->mouseDown (ev (k, yy)); if (st() != before) ++onTouch; pump (1);
         for (int i = 0; i < 40; ++i)
         {
-            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 3.0f : round % 3 == 1 ? 30.0f : 500.0f); const double old = st(); yy = juce::jlimit (top + std::min (0.0f, hold) - 50, bottom + std::max (0.0f, hold) + 50, yy + step); k->mouseDrag (ev (k, yy)); ++moves;
-            late += 8; const double went = (old - st()) / 48 * (bottom - top); if (std::abs (step) >= 60 && std::abs (st()) < 24) apart = std::max (apart, (double) std::abs (step) - went * (step > 0 ? 1 : -1));
-            if (went * step < -1e-6) ++wrongWay; if (std::abs (step) >= 4 && st() == old && std::abs (old) < 24) ++dead; if (! agree()) ++disagree;
+            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 3.0f : round % 3 == 1 ? 30.0f : 500.0f); const double old = st(); const float y0 = yy; yy = juce::jlimit (top + std::min (0.0f, hold) - 50, bottom + std::max (0.0f, hold) + 50, yy + step); const float step2 = yy - y0; k->mouseDrag (ev (k, yy)); ++moves;
+            model = juce::jlimit (-24.0, 24.0, model - (double) step2 * 0.1); if (std::abs (st() - model) > 0.0051) ++dead; if ((st() - old) * -step2 < -1e-9) ++wrongWay; if (! agree()) ++disagree;
             if (i % 8 == 0) pump (r.nextInt (8));
         }
         const double last = st(); const float cap = k->capY(); k->mouseUp (ev (k, yy)); if (st() != last || std::abs (k->capY() - cap) > 0.011f) ++back; pump (round % 10 == 0 ? 400 : 2); if (st() != last || std::abs (k->capY() - cap) > 0.011f) ++back;
     }
-    check (onTouch == 0, "touching the fader, on the cap or on the slot, moves nothing"); check (apart < 0.07, juce::String (moves) + " drag moves: a sweep takes the cap at least as far as the hand", "short by " + juce::String (apart, 3) + " px"); check (dead == 0 && wrongWay == 0, "one straight scale: up raises, down lowers, no dead spots", juce::String (dead) + " / " + juce::String (wrongWay));
+    check (onTouch == 0, "touching the fader, on the cap or on the slot, moves nothing"); check (dead == 0 && wrongWay == 0, juce::String (moves) + " drag moves of every size and speed: always 0.10 st a pixel", juce::String (dead) + " / " + juce::String (wrongWay));
     check (back == 0, "300 releases: not one goes back", juce::String (back)); check (disagree == 0, "cents, ratio, destination and cap agree after every move", juce::String (disagree));
 
     // slowly across 0, -12 and +12, a tenth of a pixel at a time
     for (double mid : { 0.0, -12.0, 12.0 }) for (int dir : { 1, -1 })
     { field ("Semitones value")->set (mid - dir * 0.02); const float c = k->capY(); k->mouseDown (ev (k, c)); bool good = true; double last = st(), biggest = 0; int seen = 0; for (int i = 1; i <= 80; ++i) { late += 8; k->mouseDrag (ev (k, c - (float) (dir * i) * 0.1f)); const double d = (st() - last) * dir; good = good && d >= -1e-9 && agree(); biggest = std::max (biggest, d); if (st() != last) ++seen; last = st(); if (i % 5 == 0) pump (2); } k->mouseUp (ev (k, c - (float) dir * 8)); pump (100);
-      check (good && biggest < 0.0101 && seen >= 2 && seen <= 3 && st() == last && (last - mid) * dir > 0, "slowly across " + juce::String (mid, 0) + (dir > 0 ? " upwards" : " downwards"), "biggest step " + juce::String (biggest * 100, 1) + " cents"); }
+      check (good && biggest < 0.0101 && seen > 74 && st() == last && (last - mid) * dir > 0, "slowly across " + juce::String (mid, 0) + (dir > 0 ? " upwards" : " downwards"), "biggest step " + juce::String (biggest * 100, 1) + " cents"); }
 
     // both ends
     for (int dir : { 1, -1 }) { k->mouseDown (ev (k, k->capY())); const float c = k->capY(); for (int i = 0; i < 200; ++i) k->mouseDrag (ev (k, c - (float) (dir * i * 4))); pump (300); check (st() == dir * 24 && cf->get() == 0, juce::String ("pulled past the end: exactly ") + (dir > 0 ? "+24" : "-24") + ", cents 0", juce::String (st())); k->mouseUp (ev (k, c - (float) (dir * 800))); pump (200); if (st() != dir * 24) check (false, "end after release"); }
@@ -101,7 +100,7 @@ static void controls()
 
     // Shift on the way: a cent a pixel, no jump when pressed or let go
     { const int sh = juce::ModifierKeys::shiftModifier; float y = k->capY(); k->mouseDown (ev (k, y)); y -= 50; k->mouseDrag (ev (k, y)); const double a0 = st(); k->mouseDrag (ev (k, y, 1, sh)); const double a1 = st(); y -= 20; k->mouseDrag (ev (k, y, 1, sh)); const double a2 = st(); k->mouseDrag (ev (k, y)); const double a3 = st(); y -= 10; k->mouseDrag (ev (k, y)); const double a4 = st(); k->mouseUp (ev (k, y)); pump (300);
-      check (a0 == a1 && std::abs (a2 - a1 - 0.05) < 1e-6 && a3 == a2 && a4 > a3 && a4 - a3 < 10 * 48.0 / (bottom - top) && st() == a4, "Shift in the middle of a drag: fine, and no jump either way", juce::String (a0, 2) + " " + juce::String (a2, 2) + " " + juce::String (a4, 2)); }
+      check (a0 == a1 && std::abs (a2 - a1 - 0.05) < 1e-6 && a3 == a2 && std::abs (a4 - a3 - 1.0) < 1e-6 && st() == a4, "Shift in the middle of a drag: fine, and no jump either way", juce::String (a0, 2) + " " + juce::String (a2, 2) + " " + juce::String (a4, 2)); }
 
     // cent by cent: 4801 values, each one within reach of the hand
     { const int sh = juce::ModifierKeys::shiftModifier; auto V = [&] { return juce::roundToInt (st() * 100); };
@@ -109,21 +108,23 @@ static void controls()
       {   juce::MouseWheelDetails w { 0, b0 > a0 ? 0.234f : -0.234f, false, false, false }; field ("Semitones value")->set (a0 / 100.0); k->mouseWheelMove (ev (k, 80), w); const int byWheel = V();
           field ("Semitones value")->set (a0 / 100.0); const float y = k->capY(); k->mouseDown (ev (k, y, 1, sh)); k->mouseDrag (ev (k, y - (float) (b0 - a0) * 4, 1, sh)); const int byHand = V(); k->mouseUp (ev (k, y - (float) (b0 - a0) * 4, 1, sh)); pump (60);
           check (byWheel == b0 && byHand == b0 && V() == b0 && cf->get() == b0 % 100, juce::String (a0 / 100.0, 2) + " to " + juce::String (b0 / 100.0, 2) + ", wheel and Shift", juce::String (st(), 2)); }
-      // no Shift, a slow hand, as far as it likes, at several rates of the mouse: every cent, up and back down
-      for (int hz : { 30, 60, 125, 1000 }) for (int hand : { 15, 60, 120, 160, 200 })
-      {   int skipped = 0, n = 0, unseen = 0; juce::String t; for (double v0 : { 4.20, 0.0, -12.0, -4.2, 20.0, -20.0 })
-          {   field ("Semitones value")->set (v0); const float c = k->capY(); double y = c, clock = 0; late += 500; const double base = late; k->mouseDown (ev (k, c)); const auto t0 = juce::Time::getCurrentTime(); int was = V(), drawn = V(); double frame = 0; const int each = hz * 5;
-              for (int i = 0; i < each * 2; ++i) { clock += 1000.0 / hz; late = base + clock - (double) (juce::Time::getCurrentTime() - t0).inMilliseconds(); y -= (double) hand / hz * (0.8 + 0.4 * r.nextDouble()) * (i < each ? 1 : -1); k->mouseDrag (ev (k, (float) std::round (y))); const int d = V() - was; n += d != 0; skipped += std::abs (d) > 1; was = V(); if (clock >= frame) { unseen += std::abs (V() - drawn) > 1; drawn = V(); frame += 1000.0 / 60; } if (v0 == 4.2 && d != 0 && n < 7) t << juce::String (st(), 2) << " "; }
-              k->mouseUp (ev (k, (float) y)); }
-          check (skipped == 0 && unseen < n / 100 + 1 && n > hand * 8, "no Shift, slow hand (" + juce::String (hand) + " px/s, mouse at " + juce::String (hz) + " Hz), 5 s up and 5 down: every cent", t + "| " + juce::String (n) + " cents, " + juce::String (skipped) + " skipped, " + juce::String (unseen) + " unseen"); }
-      // slow, quick, slow again in the same drag: where it slows down, every cent again
-      { field ("Semitones value")->set (-20); double y = k->capY(); late += 500; k->mouseDown (ev (k, (float) y)); int skipped = 0, slowly = 0; double fast = 0; for (int part = 0; part < 5; ++part) { const double v0 = st(); int was = V(); for (int i = 0; i < (part % 2 ? 16 : 150); ++i) { late += 8; y -= part % 2 ? 6 : 0.8; k->mouseDrag (ev (k, (float) std::round (y))); if (part % 2 == 0 && i > 25) { skipped += std::abs (V() - was) > 1; ++slowly; } was = V(); } if (part % 2) fast = std::max (fast, st() - v0); } const int last = V(); k->mouseUp (ev (k, (float) y)); pump (200); check (skipped == 0 && fast > 5 && V() == last, "slow, quick and slow in one drag: no cent skipped in the slow parts", juce::String (slowly) + " slow moves, quick part " + juce::String (fast, 1) + " st"); }
+      // the same 20 pixels, slowly and at once, up and down, near the ends and in the middle: the same semitones
+      for (int m : { 0, sh }) for (double v0 : { 4.20, 0.0, -21.5, 21.5 }) for (int dir : { 1, -1 })
+      {   juce::String t; int got[4]; int n = 0; for (int events : { 200, 20, 3, 1 }) { field ("Semitones value")->set (v0); const float c = 200; k->mouseDown (ev (k, c, 1, m)); for (int i = 1; i <= events; ++i) { late += 1000.0 / events; k->mouseDrag (ev (k, c - (float) dir * 20 * (float) i / (float) events, 1, m)); } const int v = V(); pump (n == 0 ? 150 : 5); got[n] = V() == v ? v - juce::roundToInt (v0 * 100) : 9999; k->mouseUp (ev (k, c - (float) dir * 20, 1, m)); pump (n == 0 ? 150 : 5); if (V() != v) got[n] = 9999; t << juce::String (got[n] / 100.0, 2) << " "; ++n; }
+          const int want = dir * (m ? 5 : 200); check (got[0] == want && got[1] == want && got[2] == want && got[3] == want, juce::String (m ? "Shift" : "plain") + ", 20 px " + (dir > 0 ? "up" : "down") + " from " + juce::String (v0, 2) + ", slow to instant: the same, and it stays", t); }
+      // turning round: the first pixel back already counts, at both ends too
+      for (double v0 : { 23.0, -23.0, 3.33 }) { field ("Semitones value")->set (v0); const int d = v0 > 0 ? 1 : -1; k->mouseDown (ev (k, 200)); k->mouseDrag (ev (k, 200 - (float) d * 90)); const int a0 = V(); k->mouseDrag (ev (k, 200 - (float) d * 89)); check ((V() - a0) * -d == 10, "turning round after 90 px from " + juce::String (v0, 2) + ": it answers at the first pixel", juce::String (a0 / 100.0, 2) + " > " + juce::String (st(), 2)); k->mouseUp (ev (k, 200)); }
+      // the two buttons
+      { auto btn = [&] (const char* n) { auto* b = dynamic_cast<StepButton*> (child (n)); return b; }; auto* up = btn ("Semitone up"); auto* dn = btn ("Semitone down"); int off = 0, outside = 0; auto* host = p.apvts.getParameter ("pitch");
+        for (auto [a0, d, b0] : { std::tuple<int, int, int> { 437, 1, 537 }, { 537, -1, 437 }, { -1225, 1, -1125 }, { -1225, -1, -1325 }, { -50, 1, 50 }, { 50, -1, -50 }, { 2300, 1, 2400 }, { 2350, 1, 2350 }, { -2399, -1, -2399 }, { 2400, 1, 2400 }, { -2400, -1, -2400 } })
+        { field ("Semitones value")->set (a0 / 100.0); (d > 0 ? up : dn)->onClick(); check (V() == b0 && agree() && host->getCurrentValueAsText() == juce::String (b0 / 100.0, 2), juce::String (a0 / 100.0, 2) + (d > 0 ? "  [+]  " : "  [-]  ") + juce::String (b0 / 100.0, 2), juce::String (st(), 2)); }
+        for (int i = -2400; i <= 2400; ++i) for (auto* b : { up, dn }) { field ("Semitones value")->set (i / 100.0); b->onClick(); const int want = i + b->dir * 100; if (V() != (std::abs (want) > 2400 ? i : want)) ++off; if (std::abs (V()) > 2400) ++outside; }
+        check (off == 0 && outside == 0, "both buttons from each of the 4801 values: 100 cents, never past the ends", juce::String (off)); }
       // hands of several speeds, uneven, 125 moves a second: with Shift nothing is skipped
       for (int speed : { 20, 60, 120, 240, 400 })
       {   field ("Semitones value")->set (4.2); float y = k->capY(); double exact = y; k->mouseDown (ev (k, y, 1, sh)); int was = V(), skipped = 0, n = 0; for (int i = 0; i < 1500; ++i) { exact -= speed / 125.0 * (0.75 + 0.5 * r.nextDouble()) * ((i / 300) % 2 ? -1 : 1); k->mouseDrag (ev (k, (float) std::round (exact), 1, sh)); const int d = std::abs (V() - was); n += d > 0; skipped += d > 1; was = V(); } k->mouseUp (ev (k, (float) std::round (exact), 1, sh)); check (skipped == 0, "Shift, hand at " + juce::String (speed) + " px a second: nothing skipped", juce::String (n) + " cents, " + juce::String (skipped) + " skipped"); }
-      // comfortable strokes from end to end: both ends exact, never backwards
-      for (int hand : { 350, 420, 800, 1500, 5000 }) for (int dir : { 1, -1 })
-      {   field ("Semitones value")->set (-dir * 24.0); const float c = k->capY(); late += 500; k->mouseDown (ev (k, c)); bool good = true; double was = st(), d = 0; while (std::abs (st() - dir * 24) > 0.001 && d < 2000) { late += 8; d += hand / 125.0; k->mouseDrag (ev (k, c - (float) (dir * d))); good = good && (st() - was) * dir >= 0 && agree(); was = st(); } check (good && st() == dir * 24 && d < (hand < 400 ? 900 : 400), "no Shift, end to end at " + juce::String (hand) + " px/s", juce::String (st(), 2) + " in " + juce::String (d, 0) + " px"); k->mouseUp (ev (k, c)); }
+      for (int hand : { 60, 400, 5000 }) for (int dir : { 1, -1 })
+      {   field ("Semitones value")->set (-dir * 24.0); int d = 0; k->mouseDown (ev (k, 0)); while (std::abs (st() - dir * 24) > 0.001 && d < 9000) { late += 8; d += juce::jmax (1, hand / 125); k->mouseDrag (ev (k, (float) (-dir * d))); } check (st() == dir * 24 && d >= 480 && d < 480 + juce::jmax (1, hand / 125), "end to end at " + juce::String (hand) + " px/s: 480 px", juce::String (d)); k->mouseUp (ev (k, 0)); }
       // the whole way with Shift, a pixel at a time: every value once, in order, none left out
       for (int dir : { 1, -1 }) { field ("Semitones value")->set (-dir * 24.0); const float y = k->capY(); k->mouseDown (ev (k, y, 1, sh)); std::vector<int> seen { V() }; bool same = true; for (int i = 1; i <= 19210; ++i) { k->mouseDrag (ev (k, y - (float) (dir * i), 1, sh)); if (V() != seen.back()) seen.push_back (V()); if (i % 50 == 0) same = same && agree(); }
           bool all = seen.size() == 4801; for (size_t i = 1; i < seen.size(); ++i) all = all && seen[i] - seen[i - 1] == dir; k->mouseUp (ev (k, y - (float) (dir * 19210), 1, sh)); check (all && same && V() == dir * 2400, juce::String ("Shift, end to end ") + (dir > 0 ? "up" : "down") + ": all 4801 values, one after another", juce::String ((int) seen.size())); }
@@ -141,8 +142,8 @@ static void controls()
       { int off = 0; for (int i = 0; i <= 3000; ++i) { q->setValueNotifyingHost (0.58f + (float) i * 1.0e-6f); if (std::abs (p.apvts.getRawParameterValue ("pitch")->load() - (float) st()) > 3e-6f || ! agree()) ++off; } check (off == 0, "slow automation: screen, knob and sound read the same cent", juce::String (off)); } }
 
     // the jump back: old news from the host during and right after a drag
-    { field ("Semitones value")->set (0); pump (30); std::atomic<bool> go { true }; const float c = k->capY(); k->mouseDown (ev (k, c)); k->mouseDrag (ev (k, at (7.43)));
-      std::thread host ([&] { while (go) { setp (p, "pitch", -20); juce::Thread::sleep (3); } }); bool cap = true; for (int i = 0; i < 60; ++i) { const double v = 7.43 + (i % 2) * 5; k->mouseDrag (ev (k, at (v))); pump (5); cap = cap && std::abs (k->capY() - at (v)) < 0.011f; } go = false; host.join(); k->mouseDrag (ev (k, at (7.43))); k->mouseUp (ev (k, at (7.43))); const double now = st(); pump (400);
+    { field ("Semitones value")->set (0); pump (30); std::atomic<bool> go { true }; const float c = 200; auto py = [&] (double v) { return c - (float) (v * 10); }; k->mouseDown (ev (k, c)); k->mouseDrag (ev (k, py (7.43)));
+      std::thread host ([&] { while (go) { setp (p, "pitch", -20); juce::Thread::sleep (3); } }); bool cap = true; for (int i = 0; i < 60; ++i) { const double v = 7.43 + (i % 2) * 5; k->mouseDrag (ev (k, py (v))); pump (5); cap = cap && std::abs (k->capY() - at (v)) < 0.011f; } go = false; host.join(); k->mouseDrag (ev (k, py (7.43))); k->mouseUp (ev (k, py (7.43))); const double now = st(); pump (400);
       check (cap && std::abs (now - 7.43) < 1e-9 && st() == now, "host insists on -20 during the drag: the hand wins and +7.43 stays", juce::String (st(), 2)); }
     { k->mouseDown (ev (k, k->capY())); k->mouseDrag (ev (k, at (20))); k->mouseUp (ev (k, at (20))); pump (15); setp (p, "pitch", -12); pump (400); check (st() == -12 && k->capY() == at (-12), "automation after the release is obeyed, nothing old writes over it", juce::String (st())); }
     { int writes = 0; struct L : juce::AudioProcessorListener { int& n; L (int& x) : n (x) {} void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { ++n; } void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {} } l (writes); p.addListener (&l); for (int i = 0; i < 30; ++i) { ed->createComponentSnapshot (ed->getLocalBounds()); pump (10); } const int idle = writes; setp (p, "pitch", 3.21f); pump (100); p.removeListener (&l); check (idle == 0 && writes == 1, "one change is one write: no echo between fader, CENTS and screen", juce::String (idle) + " / " + juce::String (writes)); }

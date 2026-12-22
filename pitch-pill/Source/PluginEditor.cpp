@@ -161,28 +161,6 @@ float Knob::yFor (double st) const
 }
 float Knob::capY() const { return yFor (held && chosen ? choice : (double) value); }
 
-void Knob::follow (double pixels, double seconds)
-{
-    // the speed of the last twentieth of a second, the same whether the mouse reports 30 or 1000 times a second
-    constexpr double window = 0.05;
-    const double kept = std::exp (-seconds / window);
-    speed = speed * kept + std::abs (pixels) * (seconds > 1.0e-4 ? (1.0 - kept) / seconds : 1.0 / window);
-    const double slow = juce::jlimit (0.0, 1.0, (kQuick - speed) / (kQuick - kSlow));
-    const double full = 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom), moved = pixels * full;
-    // a screen draws 60 times a second: more cents than that and some would go by unseen
-    const double cents = juce::jmin (kSlowCent, 38.0 / juce::jmax (1.0, speed));
-    double part = moved * std::pow (cents * 0.01 / full, slow);
-    if (slow > 0)
-    {   // and never more than one cent at once with a slow hand, however seldom the mouse reports
-        const double most = 0.01 * std::pow (1000.0, juce::jmax (0.0, 1.0 - slow / 0.8));
-        part = juce::jlimit (-most, most, part);
-    }
-    behind = juce::jlimit (-24.0 - loose, 24.0 - loose, behind + moved - part);
-    // a sweep makes up, little by little, for what the slow part left behind
-    const double extra = behind * moved > 0 ? (1.0 - slow) * juce::jlimit (-0.5 * std::abs (moved), 0.5 * std::abs (moved), behind) : 0.0;
-    behind -= extra;
-    loose = juce::jlimit (-24.0, 24.0, loose + part + extra);
-}
 void Knob::choose (double st)
 {
     choice = std::round (juce::jlimit (-24.0, 24.0, st) * 100.0) / 100.0;     // rounded here and only here, to the cent
@@ -237,44 +215,39 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     from = e.position.y;
     dragStart = value;
     loose = value;
-    behind = speed = 0;
     lastY = from;
-    lastTime = e.eventTime;
     attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
 {
     if (! held) return;
     const bool shift = e.mods.isShiftDown() || e.mods.isCtrlDown();
-    if (role != plain && shift != fine)
-    {   // Shift pressed or let go on the way: carry on from here, without a jump
-        fine = shift;
-        from = e.position.y;
-        dragStart = chosen ? (float) choice : value;
-        loose = dragStart;
-        behind = speed = 0;
-        lastY = from;
-        lastTime = e.eventTime;
-        return;
-    }
-    // fractions of a pixel count too (sharp screens send them): waiting for a whole one would start with a jerk
-    const float up = from - e.position.y;
-    if (role != plain && ! chosen && up == 0) return;
-    if (role == fader && ! hidden && e.source.isMouse())
-    {   // no cursor and no screen edge while it is being dragged
-        hidden = true;
-        e.source.enableUnboundedMouseMovement (true);
-    }
-    // Shift: only the distance counts, always from where Shift was pressed, so no part of a cent gets lost
-    if (role == fader && ! fine)
+    if (role == fader)
     {
-        if (e.position.y == lastY) return;
-        follow (lastY - e.position.y, juce::jmax (0.0, (e.eventTime - lastTime).inSeconds()));
+        const double up = lastY - e.position.y;      // since the last event, and every fraction of it counts
+        const bool careful = fine || shift;          // Shift pressed or let go just now: this one still counts as fine
+        fine = shift;
         lastY = e.position.y;
-        lastTime = e.eventTime;
+        if (up == 0) return;
+        if (! hidden && e.source.isMouse())
+        {   // no cursor and no screen edge while it is being dragged
+            hidden = true;
+            e.source.enableUnboundedMouseMovement (true);
+        }
+        const double normal = e.source.isTouch() ? 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom) : kPixel;
+        loose = juce::jlimit (-24.0, 24.0, loose + up * (careful ? 0.01 / kFinePixels : normal));
         choose (loose);
         return;
     }
+    if (role != plain && shift != fine)
+    {   // CENTS, Shift pressed or let go on the way: carry on from here, without a jump
+        fine = shift;
+        from = e.position.y;
+        dragStart = chosen ? (float) choice : value;
+        return;
+    }
+    const float up = from - e.position.y;
+    if (role != plain && ! chosen && up == 0) return;
     if (role != plain) { choose ((double) dragStart + (double) up * 0.01 / (fine ? kFinePixels : 1.0)); return; }
     const auto r = param.getNormalisableRange();
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * (shift ? 0.15f : 1.0f), true);
@@ -546,6 +519,33 @@ bool SlideSwitch::keyPressed (const juce::KeyPress& k)
     if (k.isKeyCode (juce::KeyPress::rightKey) && current < n - 1) { choose (current + 1); return true; }
     return false;
 }
+StepButton::StepButton (int d) : juce::Button (d > 0 ? "Semitone up" : "Semitone down"), dir (d)
+{
+    setTitle (getName());
+    setTooltip (d > 0 ? "One semitone up. The cents stay. Hold to repeat" : "One semitone down. The cents stay. Hold to repeat");
+    setTriggeredOnMouseDown (true);
+    setRepeatSpeed (450, 180, 90);
+    setWantsKeyboardFocus (false);                   // the space bar is the DAW's
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+void StepButton::paintButton (juce::Graphics& g, bool over, bool down)
+{   // an ivory key in a dark well, like the slide switches
+    const auto well = getLocalBounds().toFloat().reduced (0.5f, 1.0f).withTrimmedBottom (1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    g.drawRoundedRectangle (well.translated (0, 1.2f), 6.0f, 1.2f);
+    g.setColour (bezel);
+    g.fillRoundedRectangle (well, 6.0f);
+    const auto key = down ? well.reduced (3.0f).translated (0, 1.0f) : well.reduced (2.5f).withTrimmedBottom (2.0f);
+    if (! down) { g.setColour (juce::Colour (0xff6f6656)); g.fillRoundedRectangle (key.translated (0, 2.0f), 4.0f); }
+    juce::ColourGradient face (down ? knobLo : over ? juce::Colours::white : knobHi, 0, key.getY(), down ? knobHi.interpolatedWith (knobLo, 0.6f) : knobLo, 0, key.getBottom(), false);
+    g.setGradientFill (face);
+    g.fillRoundedRectangle (key, 4.0f);
+    g.setColour (valueInk.withAlpha (atLimit ? 0.28f : 1.0f));
+    const auto c = key.getCentre();
+    g.fillRoundedRectangle (juce::Rectangle<float> (13.0f, 3.2f).withCentre (c), 1.0f);
+    if (dir > 0) g.fillRoundedRectangle (juce::Rectangle<float> (3.2f, 13.0f).withCentre (c), 1.0f);
+}
+
 void SlideSwitch::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (2);
@@ -709,6 +709,8 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.get = [this] { return proc.getShift(); };
     semisField.set = [this] (double v) { setParam ("pitch", v); };
     semisField.perPixel = 0.01;
+    semiDown.onClick = [this] { stepSemitone (-1); };
+    semiUp.onClick = [this] { stepSemitone (1); };
     semisField.decimals = 2;
     centsField.get = [this] { return PitchPillProcessor::split (proc.getShift()).cents; };
     centsField.set = [this] (double v) { setParam ("pitch", PitchPillProcessor::split (proc.getShift()).semitones + juce::jlimit (-100.0, 100.0, v) / 100.0); };
@@ -735,11 +737,19 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     addAndMakeVisible (modeSwitch);
     addAndMakeVisible (interval);
     for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
+    addAndMakeVisible (semiDown);
+    addAndMakeVisible (semiUp);
     setSize (820, 470);
     setOpaque (true);
     startTimerHz (60);
 }
 
+// A whole semitone or nothing: past the end there would be no way to keep the cents
+void PitchPillEditor::stepSemitone (int dir)
+{
+    const int cents = juce::roundToInt (proc.getShift() * 100.0) + dir * 100;
+    if (std::abs (cents) <= 2400) setParam ("pitch", cents / 100.0);
+}
 void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
@@ -768,6 +778,8 @@ void PitchPillEditor::resized()
     destField.setBounds (143, 252, 84, 28);
     ratioField.setBounds (44, 285, 84, 28);
     semisField.setBounds (semisValue);
+    semiDown.setBounds (487, 401, 31, 35);
+    semiUp.setBounds (622, 401, 31, 35);
     centsField.setBounds (centsValue);
     formantField.setBounds (formantValue);
     mixField.setBounds (mixValue);
@@ -878,6 +890,8 @@ void PitchPillEditor::timerCallback()
     // repaint only what has changed
     auto update = [this] (juce::String& shownText, const juce::String& now, juce::Rectangle<int> where) { if (shownText != now) { shownText = now; repaint (where); } };
     update (semisText, s1, semisValue);
+    semiDown.setAtLimit (shift - 1.0 < -24.0001);
+    semiUp.setAtLimit (shift + 1.0 > 24.0001);
     update (centsText, s2, centsValue);
     update (formantText, s3, formantValue);
     update (mixText, s4, mixValue);

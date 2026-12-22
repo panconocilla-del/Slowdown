@@ -38,15 +38,12 @@ private:
     float yFor (double st) const;
     void choose (double st);
     static constexpr double kFinePixels = 4.0;       // with Shift, this far for every cent
-    // The plain drag. One pixel of the scale is 15 cents, so what a pixel is worth depends on how fast the
-    // hand goes, all along the way: a slow hand gets every cent, a quick one gets the scale one to one.
-    // The cursor is hidden meanwhile and comes back on the cap, so the two are never seen apart
-    static constexpr double kSlowCent = 0.35;                    // cents a pixel, for a slow hand
-    static constexpr double kSlow = 240.0, kQuick = 420.0;       // pixels a second
-    void follow (double pixels, double seconds);
-    double loose = 0, behind = 0, speed = 0;         // before rounding to the cent; what the scale is ahead by; px/s
+    // The plain drag: always the same, whatever the speed of the hand. 10 pixels are a semitone, 480 the whole way.
+    // Each movement is added to the one before, unrounded. The cursor is hidden meanwhile and comes back on the cap.
+    // A finger cannot be hidden: there the cap goes with it, one to one
+    static constexpr double kPixel = 0.10;
+    double loose = 0;                                // where the drag has it, before rounding to the cent
     float lastY = 0;
-    juce::Time lastTime;
     bool hidden = false;
     void parameterMoved (float v);
     Role role = plain;
@@ -61,6 +58,18 @@ private:
     float value = 0, dragStart = 0, pixels, wheel;
     int dragY = 0;
     juce::Image grain;
+};
+
+// Push button beside the semitones: one up or one down, the cents stay. Held down, it repeats
+class StepButton : public juce::Button
+{
+public:
+    explicit StepButton (int direction);
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    void setAtLimit (bool b) { if (atLimit != b) { atLimit = b; repaint(); } }
+    const int dir;
+private:
+    bool atLimit = false;
 };
 
 // Slide switch with two or three positions. Each position sends one parameter value.
@@ -139,6 +148,8 @@ private:
     PitchPillProcessor& proc;
     PillScreen screen;
     Knob semis, cents, formant, mix;
+    StepButton semiDown { -1 }, semiUp { 1 };
+    void stepSemitone (int dir);
     SlideSwitch modeSwitch, keepSwitch;
     IntervalField interval;
     ValueField sourceField, destField, ratioField, semisField, centsField, formantField, mixField;
