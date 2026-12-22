@@ -17,7 +17,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
-    // Fine mode for the big knob: it runs through every cent, over both parameters.
+    // Fine mode, drawn as a vertical console fader: it runs through every cent, over both parameters.
     // Moved slowly, one pixel is one cent; the faster the hand, the longer the stride.
     struct Fine
     {
@@ -27,8 +27,11 @@ public:
     };
     void setFine (Fine f) { fine = std::move (f); }
     static double stride (double pixels);            // cents for one mouse movement
+    static void drawCap (juce::Graphics&, juce::Point<float> centre);
+    static constexpr float kCapW = 78.0f, kCapH = 42.0f, kTravelTop = 26.0f, kTravelBottom = 26.0f;
 
 private:
+    void paintFader (juce::Graphics&);
     Fine fine;
     double fineNow = 0;
     int lastY = 0;

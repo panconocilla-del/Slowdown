@@ -193,14 +193,111 @@ bool Knob::keyPressed (const juce::KeyPress& k)
     return false;
 }
 
+// A chunky cap from an old mixing desk: cream, finger-shaped, with a red line
+void Knob::drawCap (juce::Graphics& g, juce::Point<float> c)
+{
+    const juce::Rectangle<float> r (c.x - kCapW / 2, c.y - kCapH / 2, kCapW, kCapH);
+    for (int i = 6; i > 0; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.055f));
+        g.fillRoundedRectangle (r.expanded ((float) i * 0.8f).translated (1.0f, 4.0f + (float) i * 0.6f), 6.0f + (float) i);
+    }
+    g.setColour (juce::Colour (0xff6f6656));                                     // skirt
+    g.fillRoundedRectangle (r, 5.0f);
+    const auto top = r.reduced (2.0f, 1.5f).withTrimmedBottom (2.5f);
+    juce::ColourGradient body (juce::Colour (0xfffbf6ea), 0, top.getY(), juce::Colour (0xffbdb29d), 0, top.getBottom(), false);
+    body.addColour (0.16, juce::Colour (0xffe9e1d0));
+    body.addColour (0.42, juce::Colour (0xffb9ae99));                             // the hollow for the finger
+    body.addColour (0.58, juce::Colour (0xffd9d0bd));
+    body.addColour (0.85, juce::Colour (0xfff3ecdd));
+    g.setGradientFill (body);
+    g.fillRoundedRectangle (top, 4.0f);
+    for (int i = 0; i < 4; ++i)                                                    // grip ridges above and below
+        for (float y : { top.getY() + 4.0f + (float) i * 2.7f, top.getBottom() - 4.0f - (float) i * 2.7f })
+        {
+            g.setColour (juce::Colour (0xff8d826d).withAlpha (0.65f));
+            g.fillRect (top.getX() + 6, y, top.getWidth() - 12, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.fillRect (top.getX() + 6, y + 1.0f, top.getWidth() - 12, 0.8f);
+        }
+    g.setColour (juce::Colour (0xffc9302a));
+    g.fillRect (top.getX(), c.y - 1.6f, top.getWidth(), 3.2f);
+    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    g.fillRect (top.getX(), c.y - 1.6f, top.getWidth(), 0.9f);
+    juce::ColourGradient side (juce::Colours::white.withAlpha (0.35f), top.getX(), 0, juce::Colours::black.withAlpha (0.22f), top.getRight(), 0, false);
+    side.addColour (0.12, juce::Colours::transparentWhite);
+    side.addColour (0.86, juce::Colours::transparentBlack);
+    g.setGradientFill (side);
+    g.fillRoundedRectangle (top, 4.0f);
+}
+
+void Knob::paintFader (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    const float cx = b.getCentreX(), y0 = b.getY() + kTravelTop, y1 = b.getBottom() - kTravelBottom;
+
+    // brushed metal plate
+    const juce::Rectangle<float> plate (cx - 27, b.getY() + 2, 54, b.getHeight() - 4);
+    g.setColour (juce::Colours::black.withAlpha (0.28f));
+    g.fillRoundedRectangle (plate.translated (0.8f, 2.2f), 5.0f);
+    juce::ColourGradient metal (juce::Colour (0xffd9d6cf), plate.getX(), 0, juce::Colour (0xffa9a59c), plate.getRight(), 0, false);
+    metal.addColour (0.35, juce::Colour (0xffc3c0b8));
+    metal.addColour (0.55, juce::Colour (0xffe6e3dc));
+    g.setGradientFill (metal);
+    g.fillRoundedRectangle (plate, 5.0f);
+    juce::Random rng (52);
+    for (int i = 0; i < 70; ++i)
+    {
+        g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (0.05f));
+        g.fillRect (plate.getX() + 1 + rng.nextFloat() * (plate.getWidth() - 2), plate.getY() + 3, 0.7f, plate.getHeight() - 6);
+    }
+    g.setColour (juce::Colour (0xff77726a));
+    g.drawRoundedRectangle (plate, 5.0f, 1.0f);
+    screw (g, { cx - 18, plate.getY() + 8 }, 3.6f, 0.5f);
+    screw (g, { cx + 18, plate.getBottom() - 8 }, 3.6f, 1.1f);
+
+    // slot
+    const juce::Rectangle<float> slot (cx - 4.5f, y0 - 14, 9, y1 - y0 + 28);
+    g.setColour (juce::Colours::white.withAlpha (0.7f));
+    g.fillRoundedRectangle (slot.translated (0.8f, 1.0f), 4.5f);
+    juce::ColourGradient hole (juce::Colour (0xff060507), slot.getX(), 0, juce::Colour (0xff2d282b), slot.getRight(), 0, false);
+    g.setGradientFill (hole);
+    g.fillRoundedRectangle (slot, 4.5f);
+
+    // printed scale: a mark every two semitones, numbers at the octaves
+    for (int st = -24; st <= 24; st += 2)
+    {
+        const float y = y0 + (y1 - y0) * (float) (24 - st) / 48.0f;
+        const bool octave = st % 12 == 0;
+        const float len = octave ? 13.0f : (st % 6 == 0 ? 9.0f : 6.0f);
+        g.setColour (ink.withAlpha (octave ? 1.0f : 0.7f));
+        g.fillRect (cx - 44 - len, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
+        g.fillRect (cx + 44, y - (octave ? 1.0f : 0.5f), len, octave ? 2.0f : 1.0f);
+        if (octave)
+        {
+            g.setFont (Fonts::mono (13.0f));
+            g.drawText ((st > 0 ? "+" : "") + juce::String (st), juce::Rectangle<float> (cx + 58, y - 8, 30, 16), juce::Justification::centredLeft, false);
+        }
+    }
+
+    const float norm = (float) ((fine.get() + 24.0) / 48.0);
+    drawCap (g, { cx, y1 + (y0 - y1) * norm });
+    if (hasKeyboardFocus (false))
+    {
+        g.setColour (ink);
+        g.drawRoundedRectangle (juce::Rectangle<float> (kCapW + 6, kCapH + 6).withCentre ({ cx, y1 + (y0 - y1) * norm }), 7.0f, 2.0f);
+    }
+}
+
 void Knob::paint (juce::Graphics& g)
 {
+    if (fine.get) { paintFader (g); return; }
     const auto b = getLocalBounds().toFloat();
     const auto c = b.getCentre();
     const float R = std::min (b.getWidth(), b.getHeight()) * 0.5f * 0.80f;
     const float start = -0.75f * pi, sweep = 1.5f * pi;
     const auto range = param.getNormalisableRange();
-    const float norm = fine.get ? (float) ((fine.get() + 24.0) / 48.0) : (value - range.start) / (range.end - range.start);
+    const float norm = (value - range.start) / (range.end - range.start);
 
     // printed scale, rubbed
     juce::Random wear (13);
@@ -494,7 +591,7 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
-    semis.setBounds (500, 46, 174, 174);
+    semis.setBounds (500, 48, 174, 166);
     semisValue = { 537, 216, 100, 32 };
     semisLabel = { 522, 251, 130, 25 };
     formant.setBounds (696, 46, 92, 92);
