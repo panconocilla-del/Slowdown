@@ -113,6 +113,11 @@ public:
 private:
     void timerCallback() override;
     void buildPlate();
+    void paintBackground (juce::Graphics&);
+    juce::Image background;
+    float backgroundScale = 0;
+    int backgroundMode = -1;
+    bool ledLit = false;
     double param (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
     void setParam (const char* id, double v);
     void setTotalShift (double semitones, bool nearest = true, bool gesture = true);   // splits it into semitones and cents

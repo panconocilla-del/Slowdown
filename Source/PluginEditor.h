@@ -65,4 +65,7 @@ private:
     juce::String shown;
     juce::Image glowImg;    // blurred readout, rebuilt only when the number changes
     juce::String glowFor;
+    juce::Image background;
+    float backgroundScale = 0;
+    bool ledLit = false;
 };

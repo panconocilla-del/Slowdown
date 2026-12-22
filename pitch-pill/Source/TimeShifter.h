@@ -191,11 +191,16 @@ private:
             }
             if (dir < 0 && away >= 0 && away <= maxHop && away - guard >= minHop) limit = std::min (limit, away - guard);
         }
+        // compare only sound that has already arrived, and always land back inside the working range:
+        // otherwise it can settle into a run of tiny hops, out of tune
+        const auto lag = (int) (writePos - 1 - p);
+        const int ahead = std::clamp (dir > 0 ? lag - maxHop : lag, 0, window);
+        const int shortest = dir > 0 ? minHop : std::clamp (delay - maxHop / 2 - lag + minHop, minHop, std::max (minHop, limit - 8));
         const int coarse = std::max (1, (int) (sr / 16000.0));
         auto score = [&] (int h, int st)
         {
             double xy = 0, xx = 1e-9, yy = 1e-9;
-            for (int k = -window; k < window; k += st)
+            for (int k = -window; k < ahead; k += st)
             {
                 const double x = mono[(size_t) ((p + k) & (size - 1))], y = mono[(size_t) ((p + dir * h + k) & (size - 1))];
                 xy += x * y;
@@ -206,16 +211,22 @@ private:
         };
         int best = limit / 2;
         double top = -2;
-        for (int h = minHop; h <= limit; h += coarse)
+        for (int h = shortest; h <= limit; h += coarse)
             if (const double s = score (h, coarse) + 0.04 * h / maxHop; s > top) { top = s; best = h; }   // same match: fewer, longer hops
         const int mid = best;
         top = -2;
-        for (int h = std::max (minHop, mid - coarse); h <= std::min (limit, mid + coarse); ++h)
+        for (int h = std::max (shortest, mid - coarse); h <= std::min (limit, mid + coarse); ++h)
             if (const double s = score (h, 1); s > top) { top = s; best = h; }
         match = (float) top;
         const double e1 = score (best - 1, 1), e2 = score (best + 1, 1), den = e1 - 2 * top + e2;
         const double exact = best + (den < -1e-12 ? std::clamp (0.5 * (e1 - e2) / den, -0.5, 0.5) : 0.0);
-        startFade (pos + dir * exact, std::clamp (exact / sr * 0.6, 0.004, 0.012));
+        double fadeTime = std::clamp (exact / sr * 0.6, 0.004, 0.012);
+        if (now > 1.0)
+        {   // shifting up, the outgoing head runs towards the present: it must fade out before it gets there
+            const double room = (double) (writePos - 1) - pos - kTaps;
+            fadeTime = std::max (0.0008, std::min (fadeTime, 0.9 * room / (now - 1.0) / sr));
+        }
+        startFade (pos + dir * exact, fadeTime);
     }
 
     int64_t lastAttack() const { return attacks[(size_t) ((nextAttack + (int) attacks.size() - 1) % (int) attacks.size())]; }

@@ -161,7 +161,8 @@ ReelXSpeedEditor::ReelXSpeedEditor (ReelXSpeedProcessor& p)
     presetKey.onClick = [this] { showPresets(); };
     syncKey.onClick = [this] { showSync(); };
     setSize (680, 320);
-    startTimerHz (30);
+    setOpaque (true);
+    startTimerHz (60);
 }
 
 void ReelXSpeedEditor::resized()
@@ -227,16 +228,27 @@ void ReelXSpeedEditor::timerCallback()
     scene.setSpeed (v);
     const auto txt = juce::String (v, 2) + "x";
     if (txt != shown) { shown = txt; repaint (valueArea); }
-    repaint (getLocalBounds().removeFromTop (50));   // LED
+    const bool behind = proc.lagSeconds.load() > 0.01f;
+    if (behind != ledLit) { ledLit = behind; repaint (622, 8, 40, 40); }
 }
 
 void ReelXSpeedEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff1c1e21));
-    g.drawImage (caseImage(), getLocalBounds().toFloat());
+    // the case is a big render: shrink it once for this screen, then only copy it
+    const float px = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    if (! background.isValid() || std::abs (px - backgroundScale) > 0.001f)
+    {
+        backgroundScale = px;
+        background = juce::Image (juce::Image::RGB, juce::roundToInt ((float) getWidth() * px), juce::roundToInt ((float) getHeight() * px), false);
+        juce::Graphics bg (background);
+        bg.fillAll (juce::Colour (0xff1c1e21));
+        bg.drawImage (caseImage(), background.getBounds().toFloat());
+    }
+    g.setOpacity (1.0f);
+    g.drawImageTransformed (background, juce::AffineTransform::scale (1.0f / px));
 
     // LED inside its chrome ring (lit while the tape lags behind real time)
-    const bool behind = proc.lagSeconds.load() > 0.01f;
+    const bool behind = ledLit;
     const juce::Rectangle<float> led (636.0f, 22.0f, 12.0f, 12.0f);
     if (behind)
     {

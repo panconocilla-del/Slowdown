@@ -654,7 +654,8 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     addAndMakeVisible (interval);
     for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
     setSize (820, 420);
-    startTimerHz (30);
+    setOpaque (true);
+    startTimerHz (60);
 }
 
 void PitchPillEditor::resized()
@@ -811,16 +812,20 @@ void PitchPillEditor::timerCallback()
     const auto s1 = (shift > 0.0005 ? "+" : "") + (std::abs (shift - std::round (shift)) < 0.0005 ? juce::String (juce::roundToInt (shift)) : juce::String (shift, 2));
     const auto s2 = (ct > 0.04f ? "+" : "") + (wholeCents ? juce::String (juce::roundToInt (ct)) : juce::String (ct, 1));
     if (std::abs (shift - shownShift) > 1.0e-6) { shownShift = shift; semis.repaint(); }
-    if (s1 != semisText || s2 != centsText || s3 != formantText || s4 != mixText || shownMode != (int) param ("mode"))
-    {
-        semisText = s1; centsText = s2; formantText = s3; mixText = s4;
-        shownMode = (int) param ("mode");
-        repaint();
-    }
-    else repaint (getLocalBounds().removeFromTop (46));
+    // repaint only what has changed
+    auto update = [this] (juce::String& shownText, const juce::String& now, juce::Rectangle<int> where) { if (shownText != now) { shownText = now; repaint (where); } };
+    update (semisText, s1, semisValue);
+    update (centsText, s2, centsValue);
+    update (formantText, s3, formantValue);
+    update (mixText, s4, mixValue);
+    const bool lit = std::abs (shift) > 0.001 || std::abs (fo) > 0.04f;
+    if (lit != ledLit) { ledLit = lit; repaint (getWidth() - 56, 8, 36, 36); }
+    if (shownMode != (int) param ("mode")) { shownMode = (int) param ("mode"); repaint(); }
 }
 
-void PitchPillEditor::paint (juce::Graphics& g)
+// Everything that never moves: painted once at the screen's real resolution, then only copied.
+// Painting it for every move of the fader took 20 to 70 ms and froze the whole window.
+void PitchPillEditor::paintBackground (juce::Graphics& g)
 {
     g.fillAll (bg);
     if (plateImg.isValid()) g.drawImageAt (plateImg, 0, 0);
@@ -828,13 +833,6 @@ void PitchPillEditor::paint (juce::Graphics& g)
 
     wornText (g, "PITCH PILL", { 28, 12, 160, 24 }, juce::Justification::centredLeft, 20.0f, ground, 3);
     wornText (g, "PITCH SHIFTER", { getWidth() - 200, 16, 140, 20 }, juce::Justification::centredRight, 14.0f, ground, 9);
-
-    const bool on = std::abs (proc.getShift()) > 0.001 || std::abs (proc.apvts.getRawParameterValue ("formant")->load()) > 0.04f;
-    const juce::Rectangle<float> led ((float) getWidth() - 44, 20, 12, 12);
-    g.setColour (juce::Colour (0xff8d877a)); g.fillEllipse (led.expanded (2.5f));
-    g.setColour (on ? ledOn : juce::Colour (0xff4e1511)); g.fillEllipse (led);
-    g.setColour (juce::Colours::white.withAlpha (on ? 0.6f : 0.2f)); g.fillEllipse (led.getX() + 3, led.getY() + 2, 4, 3);
-    if (on) { g.setColour (ledOn.withAlpha (0.3f)); g.fillEllipse (led.expanded (5)); }
 
     // the frame of REEL-X Speed's screen: same 3D render, cut to this size (2x image)
     static const juce::Image frame = juce::ImageCache::getFromMemory (BinaryData::bezel_png, BinaryData::bezel_pngSize);
@@ -846,11 +844,8 @@ void PitchPillEditor::paint (juce::Graphics& g)
     g.setOpacity (1.0f);
     g.drawImage (sticker, juce::Rectangle<float> (330.0f, 8.0f, 135.0f, 45.0f));
 
-    // values in their windows, names on console tape
-    valueWindow (g, semisValue.toFloat(), semisText, 21.0f);
-    valueWindow (g, formantValue.toFloat(), formantText, 15.5f);
-    valueWindow (g, centsValue.toFloat(), centsText, 15.5f);
-    valueWindow (g, mixValue.toFloat(), mixText, 15.5f);
+    // empty windows for the values, names on console tape
+    for (auto r : { semisValue, formantValue, centsValue, mixValue }) valueWindow (g, r.toFloat(), {}, 10.0f);
     tape (g, semisLabel.toFloat(), "SEMITONES", 20.5f, 21);
     tape (g, formantLabel.toFloat(), "FORMANT", 19.0f, 39);
     tape (g, keepLabel.toFloat(), "KEEP VOICE", 18.0f, 51);
@@ -861,4 +856,38 @@ void PitchPillEditor::paint (juce::Graphics& g)
     // a longer strip under the screen: what the chosen mode is for
     static const char* const notes[] = { "FAST:  voice, bass, leads", "HQ:  chords, full mixes", "LIVE:  sing or play through it", "DRUM:  beats, percussion" };
     tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 22.5f, 77);
+}
+
+void PitchPillEditor::paint (juce::Graphics& g)
+{
+    const float px = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    if (! background.isValid() || std::abs (px - backgroundScale) > 0.001f || backgroundMode != shownMode)
+    {
+        backgroundScale = px;
+        backgroundMode = shownMode;
+        background = juce::Image (juce::Image::RGB, juce::roundToInt ((float) getWidth() * px), juce::roundToInt ((float) getHeight() * px), false);
+        juce::Graphics bgr (background);
+        bgr.addTransform (juce::AffineTransform::scale (px));
+        paintBackground (bgr);
+    }
+    g.setOpacity (1.0f);
+    g.drawImageTransformed (background, juce::AffineTransform::scale (1.0f / px));
+
+    const juce::Rectangle<float> led ((float) getWidth() - 44, 20, 12, 12);
+    g.setColour (juce::Colour (0xff8d877a)); g.fillEllipse (led.expanded (2.5f));
+    g.setColour (ledLit ? ledOn : juce::Colour (0xff4e1511)); g.fillEllipse (led);
+    g.setColour (juce::Colours::white.withAlpha (ledLit ? 0.6f : 0.2f)); g.fillEllipse (led.getX() + 3, led.getY() + 2, 4, 3);
+    if (ledLit) { g.setColour (ledOn.withAlpha (0.3f)); g.fillEllipse (led.expanded (5)); }
+
+    auto value = [&] (juce::Rectangle<int> r, const juce::String& t, float size)
+    {
+        if (! g.clipRegionIntersects (r)) return;
+        g.setColour (valueInk);
+        g.setFont (Fonts::mono (size));
+        g.drawText (t, r, juce::Justification::centred, false);
+    };
+    value (semisValue, semisText, 21.0f);
+    value (formantValue, formantText, 15.5f);
+    value (centsValue, centsText, 15.5f);
+    value (mixValue, mixText, 15.5f);
 }
