@@ -54,7 +54,7 @@ int main()
             auto o = render (e, sine, 1.5); std::vector<float> tail (o.begin() + 24000, o.end());
             const double want = 440 * std::pow (2.0, st / 12);
             std::snprintf (n, 96, "%s %+5.1f st: pitch", names[m], st); const double f = domFreq (tail, want * 0.9, want * 1.11);
-            check (std::abs (1200 * std::log2 (f / want)) < (m == 0 ? 22 : m == 1 ? 6 : 25), n, f, want);
+            check (std::abs (1200 * std::log2 (f / want)) < (m == 1 ? 6 : 4), n, f, want);
         }
         PitchEngine e; e.prepare (sr, 2, 512, m); e.setMix (0); 
         std::printf ("%s latency %.1f ms\n", names[m], e.latency() * 1000 / sr);

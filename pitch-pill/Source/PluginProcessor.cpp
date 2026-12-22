@@ -7,7 +7,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
     l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "semitones", 1 }, "Semitones", -24, 24, 0,
         juce::AudioParameterIntAttributes().withLabel ("st")));
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "cents", 1 }, "Cents",
-        juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("c")));
+        juce::NormalisableRange<float> (-100.0f, 100.0f, 0.1f), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("c")));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode", 1 }, "Mode",
         juce::StringArray { "Fast", "HQ", "Live" }, 0));
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "formant", 1 }, "Formant",
@@ -59,11 +59,11 @@ void PitchPillProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const int n = buffer.getNumSamples();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c) buffer.clear (c, 0, n);
 
-    if (engine.setMode (juce::roundToInt (mode->load())))   // another mode, another latency: tell the host
-        setLatencySamples (engine.latency());
-    engine.setFormant (formant->load(), keepVoice->load() > 0.5f);
-    engine.setMix (mix->load() / 100.0f);
     engine.setShift (getShift());
+    engine.setFormant (formant->load(), keepVoice->load() > 0.5f);
+    if (engine.setMode (juce::roundToInt (mode->load())))   // another mode (or formants in LIVE), another latency: tell the host
+        setLatencySamples (engine.latency());
+    engine.setMix (mix->load() / 100.0f);
     engine.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), n);
 }
 

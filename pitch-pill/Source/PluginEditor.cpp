@@ -91,10 +91,12 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 }
 void Knob::mouseUp (const juce::MouseEvent&) { attach.endGesture(); }
 void Knob::mouseDoubleClick (const juce::MouseEvent&) { set (param.convertFrom0to1 (param.getDefaultValue()), false); }
-void Knob::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
+void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     const float dir = w.deltaY > 0 ? 1.0f : (w.deltaY < 0 ? -1.0f : 0.0f);
-    set (value + dir * wheel, false);
+    // Shift: tenths, on the knobs that have them
+    const bool fine = e.mods.isShiftDown() && param.getNormalisableRange().interval < 1.0f;
+    set (value + dir * (fine ? param.getNormalisableRange().interval : wheel), false);
 }
 bool Knob::keyPressed (const juce::KeyPress& k)
 {
@@ -275,7 +277,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     keepSwitch.setTitle ("Keep voice");
     formant.setTooltip ("Voice character: down = bigger, deeper; up = smaller, thinner. The note does not move");
     mix.setTooltip ("Balance between the original and the shifted sound");
-    modeSwitch.setTooltip ("LIVE: 35 ms, to sing through it.  FAST: 50 ms, vocals and leads.  HQ: 120 ms, full mixes and bass");
+    modeSwitch.setTooltip ("LIVE: 25 ms, to sing through it (60 with formants).  FAST: 60 ms, voice, bass and leads.  HQ: 160 ms, chords, drums and full mixes");
     keepSwitch.setTooltip ("ON: the voice keeps its natural character when the note moves (no chipmunk)");
     addAndMakeVisible (formant);
     addAndMakeVisible (mix);
@@ -398,9 +400,10 @@ void PitchPillEditor::timerCallback()
     const auto s3 = (fo > 0.04f ? "+" : "") + juce::String (fo, 1);
     const auto s4 = juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("mix")->load())) + "%";
     const int st = (int) proc.apvts.getRawParameterValue ("semitones")->load();
-    const int ct = (int) std::lround (proc.apvts.getRawParameterValue ("cents")->load());
+    const float ct = proc.apvts.getRawParameterValue ("cents")->load();
+    const bool wholeCents = std::abs (ct - std::round (ct)) < 0.05f;
     const auto s1 = (st > 0 ? "+" : "") + juce::String (st);
-    const auto s2 = (ct > 0 ? "+" : "") + juce::String (ct);
+    const auto s2 = (ct > 0.04f ? "+" : "") + (wholeCents ? juce::String (juce::roundToInt (ct)) : juce::String (ct, 1));
     if (s1 != semisText || s2 != centsText || s3 != formantText || s4 != mixText)
     {
         semisText = s1; centsText = s2; formantText = s3; mixText = s4;

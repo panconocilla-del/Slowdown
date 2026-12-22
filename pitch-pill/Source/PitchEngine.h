@@ -1,19 +1,21 @@
 #pragma once
 #include <signalsmith-stretch/signalsmith-stretch.h>
+#include "TimeShifter.h"
 #include <array>
 #include <vector>
 #include <cmath>
 #include <algorithm>
 
 /*
-    Pitch shift without changing duration (Signalsmith Stretch, MIT licence).
-    FAST: medium blocks, about 50 ms, good for vocals and leads.
-    HQ:   long blocks, about 120 ms, smoother on full mixes and bass.
-    LIVE: short blocks, about 35 ms, to sing or play through it; rougher on low notes.
-    Blocks overlap 8 times: with 4, short blocks drifted up to half a semitone out of tune.
+    Pitch shift without changing duration.
 
-    All three engines are created up front, so changing mode never allocates on
-    the audio thread. The dry signal is delayed to match, so MIX never phases.
+    LIVE and FAST: TimeShifter. It keeps the waveform whole, so a voice or a bass stays
+      full and clean even two octaves down. FORMANT and KEEP VOICE are a second step that
+      only reshapes the tone (Signalsmith Stretch with no transposition).
+    HQ: Signalsmith Stretch (MIT licence) with long blocks, for chords and full mixes.
+
+    Everything is created up front, so nothing allocates on the audio thread. The dry
+    signal is delayed to match, so MIX never phases.
 */
 class PitchEngine
 {
@@ -24,30 +26,42 @@ public:
     {
         sr = sampleRate;
         channels = std::max (1, numChannels);
-        for (int m = 0; m < 3; ++m)
-        {
-            static constexpr double block[] = { 0.05, 0.12, 0.035 };
-            stretch[(size_t) m].configure (channels, (int) (sr * block[m]), (int) (sr * block[m] / 8.0));
-            stretch[(size_t) m].reset();
-        }
-        scratch.assign ((size_t) channels, std::vector<float> ((size_t) std::max (64, maxBlock), 0.0f));
+        maxLen = std::max (64, maxBlock);
+        time.prepare (sr, channels, 0.025, 0.028, 0.010);
+        tone.configure (channels, (int) (sr * 0.035), (int) (sr * 0.035 / 8));
+        full.configure (channels, (int) (sr * 0.16), (int) (sr * 0.16 / 8));
+        tone.reset();
+        full.reset();
+        for (auto* v : { &work, &wet }) v->assign ((size_t) channels, std::vector<float> ((size_t) maxLen, 0.0f));
         in.assign ((size_t) channels, nullptr);
         out.assign ((size_t) channels, nullptr);
-        dry.assign ((size_t) channels, std::vector<float> ((size_t) (sr * 0.25) + 1, 0.0f));
-        dryPos = 0;
+        size = (int) (sr * 0.4) + maxLen + 1;
+        dry.assign ((size_t) channels, std::vector<float> ((size_t) size, 0.0f));
+        plain = dry;
+        at = 0;
         mode = std::clamp (newMode, 0, 2);
-        fadeStep = (float) (1.0 / (0.01 * sr));
+        time.setRatio (ratio());
+        time.snapRatio();
         fadeIn = 1.0f;
         mixNow = mix;
+        shaped = shaping() ? 1.0f : 0.0f;
+        reported = latency();
     }
 
     // Returns true if the latency changed
     bool setMode (int newMode)
     {
         newMode = std::clamp (newMode, 0, 2);
-        if (newMode == mode) return false;
-        mode = newMode;
-        stretch[(size_t) mode].reset();
+        if (newMode != mode)
+        {
+            if (newMode == hq) full.reset();
+            else if (mode == hq) { time.reset(); tone.reset(); }
+            mode = newMode;
+            fadeIn = 0.0f;
+        }
+        const int l = latency();
+        if (l == reported) return false;
+        reported = l;
         fadeIn = 0.0f;
         return true;
     }
@@ -60,52 +74,83 @@ public:
 
     void process (float* const* io, int numCh, int n)
     {
-        auto& s = stretch[(size_t) mode];
-        s.setTransposeFactor ((float) std::pow (2.0, shift / 12.0));
-        s.setFormantFactor ((float) std::pow (2.0, formant / 12.0), keepVoice);
-
-        const int ch = std::min (numCh, channels), lat = latency(), size = (int) dry[0].size();
-        const float mixStep = (float) (1.0 / (0.02 * sr));
+        const int ch = std::min (numCh, channels), lat = latency();
+        const float mixStep = (float) (1.0 / (0.02 * sr)), fadeStep = (float) (1.0 / (0.01 * sr));
         for (int done = 0; done < n;)
         {
-            const int len = std::min (n - done, (int) scratch[0].size());
+            const int len = std::min (n - done, maxLen);
             for (int c = 0; c < channels; ++c)
             {
-                auto& b = scratch[(size_t) c];
                 const float* src = io[std::min (c, ch - 1)] + done;
-                std::copy (src, src + len, b.begin());
-                for (int i = 0; i < len; ++i) dry[(size_t) c][(size_t) ((dryPos + i) % size)] = src[i];
+                std::copy (src, src + len, work[(size_t) c].begin());
+                put (dry[(size_t) c], src, len);
+                in[(size_t) c] = work[(size_t) c].data();
+                out[(size_t) c] = wet[(size_t) c].data();
             }
-            for (int c = 0; c < channels; ++c)
+
+            if (mode == hq)
             {
-                in[(size_t) c] = scratch[(size_t) c].data();
-                out[(size_t) c] = (c < ch) ? io[c] + done : scratch[(size_t) c].data();
+                full.setTransposeFactor ((float) ratio());
+                full.setFormantFactor ((float) std::pow (2.0, formant / 12.0), keepVoice);
+                full.process (in.data(), len, out.data(), len);
+                // long blocks lose a little level the lower they go: measured, about 0.05 dB a semitone
+                const auto g = (float) std::pow (10.0, std::max (0.0, -shift) * 0.05 / 20.0);
+                for (auto& w : wet) for (int i = 0; i < len; ++i) w[(size_t) i] *= g;
             }
-            s.process (in.data(), len, out.data(), len);
+            else
+            {
+                time.setRatio (ratio());
+                time.process (in.data(), channels, len);
+                for (int c = 0; c < channels; ++c) put (plain[(size_t) c], work[(size_t) c].data(), len);
+                // the shifted voice drags its resonances along: undo that (KEEP VOICE), then add FORMANT
+                tone.setTransposeFactor (1.0f);
+                tone.setFormantFactor ((float) std::pow (2.0, (formant - (keepVoice ? shift : 0.0)) / 12.0), false);
+                tone.process (in.data(), len, out.data(), len);
+                const float want = shaping() ? 1.0f : 0.0f;
+                const int back = lat - time.latency();
+                for (int i = 0; i < len; ++i)
+                {
+                    shaped += std::clamp (want - shaped, -fadeStep, fadeStep);
+                    for (int c = 0; c < channels; ++c)
+                    {
+                        float& y = wet[(size_t) c][(size_t) i];
+                        y = y * shaped + get (plain[(size_t) c], i - back) * (1.0f - shaped);
+                    }
+                }
+            }
+
             for (int i = 0; i < len; ++i)
             {
                 mixNow += std::clamp (mix - mixNow, -mixStep, mixStep);
                 fadeIn = std::min (1.0f, fadeIn + fadeStep);
                 for (int c = 0; c < ch; ++c)
-                {
-                    const float d = dry[(size_t) c][(size_t) ((dryPos + i - lat + size) % size)];
-                    float& y = io[c][done + i];
-                    y = fadeIn * (y * mixNow + d * (1.0f - mixNow));
-                }
+                    io[c][done + i] = fadeIn * (wet[(size_t) c][(size_t) i] * mixNow + get (dry[(size_t) c], i - lat) * (1.0f - mixNow));
             }
-            dryPos = (dryPos + len) % size;
+            at = (at + len) % size;
             done += len;
         }
     }
 
-    int latency() const { const auto& s = stretch[(size_t) mode]; return s.inputLatency() + s.outputLatency(); }
+    // LIVE 25 ms (60 with formants), FAST 60 ms, HQ 160 ms
+    int latency() const
+    {
+        if (mode == hq) return full.inputLatency() + full.outputLatency();
+        if (mode == live && ! shaping()) return time.latency();
+        return time.latency() + tone.inputLatency() + tone.outputLatency();
+    }
 
 private:
-    std::array<signalsmith::stretch::SignalsmithStretch<float>, 3> stretch;
-    std::vector<std::vector<float>> scratch, dry;
+    double ratio() const { return std::pow (2.0, shift / 12.0); }
+    bool shaping() const { return std::abs (formant) > 0.01 || (keepVoice && std::abs (shift) > 0.001); }
+    void put (std::vector<float>& r, const float* x, int len) { for (int i = 0; i < len; ++i) r[(size_t) ((at + i) % size)] = x[i]; }
+    float get (const std::vector<float>& r, int offset) const { return r[(size_t) ((at + offset + size) % size)]; }
+
+    TimeShifter time;
+    signalsmith::stretch::SignalsmithStretch<float> tone, full;
+    std::vector<std::vector<float>> work, wet, dry, plain;
     std::vector<float*> in, out;
     double sr = 48000, shift = 0, formant = 0;
-    float mix = 1.0f, mixNow = 1.0f, fadeIn = 1.0f, fadeStep = 0.002f;
-    int channels = 2, mode = fast, dryPos = 0;
+    float mix = 1.0f, mixNow = 1.0f, fadeIn = 1.0f, shaped = 0.0f;
+    int channels = 2, mode = fast, at = 0, size = 1, maxLen = 512, reported = 0;
     bool keepVoice = false;
 };
