@@ -19,7 +19,7 @@ public:
     float getValue() const { return value; }
 
     // Drawn as a vertical console fader over both parameters. Slowly it stops at every single
-    // cent; faster, the cap goes with the mouse (see HandSpeed). Its ridges roll with the cents.
+    // cent; faster, the cap goes with the mouse (see HandSpeed).
     struct Fine
     {
         std::function<double()> get;                 // semitones, with cents
@@ -28,7 +28,7 @@ public:
     };
     void setFine (Fine f) { fine = std::move (f); }
     void settle();                                   // finish a glide at once
-    static void drawCap (juce::Graphics&, juce::Point<float> centre, float cents);
+    static void drawCap (juce::Graphics&, juce::Point<float> centre);
     static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
 
 private:

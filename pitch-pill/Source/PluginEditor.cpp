@@ -263,7 +263,7 @@ bool Knob::keyPressed (const juce::KeyPress& k)
 }
 
 // A chunky cap from an old mixing desk: cream, finger-shaped, with a red line
-void Knob::drawCap (juce::Graphics& g, juce::Point<float> c, float cents)
+void Knob::drawCap (juce::Graphics& g, juce::Point<float> c)
 {
     const juce::Rectangle<float> r (c.x - kCapW / 2, c.y - kCapH / 2, kCapW, kCapH);
     for (int i = 6; i > 0; --i)
@@ -281,18 +281,14 @@ void Knob::drawCap (juce::Graphics& g, juce::Point<float> c, float cents)
     body.addColour (0.85, juce::Colour (0xfff3ecdd));
     g.setGradientFill (body);
     g.fillRoundedRectangle (top, 4.0f);
-    {   // grip ridges on a roller: they turn a little with every cent, so even the finest move shows
-        juce::Graphics::ScopedSaveState st (g);
-        g.reduceClipRegion (top.reduced (5.0f, 2.0f).toNearestInt());
-        const float pitch = 3.2f, roll = std::fmod (cents * -0.32f, pitch);
-        for (float y = top.getY() - pitch * 2 + roll; y < top.getBottom() + pitch; y += pitch)
+    for (int i = 1; i <= 3; ++i)                                                   // grip ridges, moulded into the cap
+        for (float y : { c.y - (float) i * 3.2f - 0.6f, c.y + (float) i * 3.2f - 0.6f })
         {
             g.setColour (juce::Colour (0xff7d725d).withAlpha (0.7f));
             g.fillRect (top.getX() + 5, y, top.getWidth() - 10, 1.0f);
             g.setColour (juce::Colours::white.withAlpha (0.6f));
             g.fillRect (top.getX() + 5, y + 1.0f, top.getWidth() - 10, 0.8f);
         }
-    }
     g.setColour (juce::Colour (0xffc9302a));
     g.fillRect (top.getX(), c.y - 1.3f, top.getWidth(), 2.6f);
     g.setColour (juce::Colours::white.withAlpha (0.35f));
@@ -354,7 +350,7 @@ void Knob::paintFader (juce::Graphics& g)
     }
 
     const float norm = (float) ((fine.get() + 24.0) / 48.0);
-    drawCap (g, { cx, y1 + (y0 - y1) * norm }, (float) (fine.get() * 100.0));
+    drawCap (g, { cx, y1 + (y0 - y1) * norm });
     if (hasKeyboardFocus (false))
     {
         g.setColour (ink);
