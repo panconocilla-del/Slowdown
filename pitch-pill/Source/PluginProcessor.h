@@ -34,9 +34,11 @@ private:
     std::atomic<float>* semis = nullptr;
     std::atomic<float>* cents = nullptr;
     std::atomic<float>* mode = nullptr;
+    std::atomic<float>* formant = nullptr;
+    std::atomic<float>* keepVoice = nullptr;
+    std::atomic<float>* mix = nullptr;
     double sr = 48000;
     int maxBlock = 512;
-    bool engineHQ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchPillProcessor)
 };

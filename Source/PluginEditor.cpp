@@ -106,12 +106,60 @@ void SpeedKnob::paint (juce::Graphics& g)
     }
 }
 
+//============================== LCD keys
+LcdKey::LcdKey()
+{
+    setWantsKeyboardFocus (true);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+bool LcdKey::keyPressed (const juce::KeyPress& k)
+{
+    if (! k.isKeyCode (juce::KeyPress::spaceKey) && ! k.isKeyCode (juce::KeyPress::returnKey)) return false;
+    if (onClick) onClick();
+    return true;
+}
+void LcdKey::paint (juce::Graphics& g)
+{
+    const juce::Colour dark (0xff0f380f), light (0xff9bbc0f);
+    const bool hot = isMouseOver() || hasKeyboardFocus (false);
+    g.setColour (hot ? dark : light);
+    g.fillRect (getLocalBounds());
+    g.setColour (hot ? light : dark);
+    g.drawRect (getLocalBounds(), 2);
+    g.setFont (readoutFont (15.0f));
+    g.drawText (text, getLocalBounds().reduced (6, 0), juce::Justification::centred);
+}
+
+//============================== presets
+namespace
+{
+    struct Preset { const char* name; float speed; int sync; };
+    const Preset kPresets[] = {
+        { "NORMAL",    1.00f, 0 },
+        { "DRAG",      0.92f, 3 },
+        { "SCREWED",   0.80f, 3 },
+        { "HALF TIME", 0.50f, 2 },
+        { "STUMBLE",   0.70f, 1 },
+        { "SPED UP",   1.20f, 0 },
+        { "TURBO",     1.50f, 0 },
+    };
+    const char* const kSyncNames[] = { "OFF", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS" };
+}
+
 //============================== editor
 ReelXSpeedEditor::ReelXSpeedEditor (ReelXSpeedProcessor& p)
     : AudioProcessorEditor (&p), proc (p), knob (*p.apvts.getParameter ("speed"))
 {
     addAndMakeVisible (scene);
     addAndMakeVisible (knob);
+    addAndMakeVisible (presetKey);
+    addAndMakeVisible (syncKey);
+    presetKey.setTitle ("Preset");
+    syncKey.setTitle ("Sync");
+    presetKey.setTooltip ("Ready-made settings");
+    syncKey.setTooltip ("Below 1x: the tape jumps back onto the song at every beat or bar");
+    presetKey.onClick = [this] { showPresets(); };
+    syncKey.onClick = [this] { showSync(); };
     setSize (680, 320);
     startTimerHz (30);
 }
@@ -124,13 +172,57 @@ void ReelXSpeedEditor::resized()
     b.removeFromRight (20);
     screenArea = b.withSizeKeepingCentre (b.getWidth(), std::min (b.getHeight(), (int) (b.getWidth() * 64 / 120) + 24));
     scene.setBounds (screenArea.reduced (12));
+    auto keys = scene.getBounds().reduced (12).removeFromBottom (24);
+    presetKey.setBounds (keys.removeFromLeft (keys.getWidth() / 2 - 4));
+    syncKey.setBounds (keys.withTrimmedLeft (8));
     valueArea = right.removeFromBottom (78);
     knobArea = right;
     knob.setBounds (knobArea);
 }
 
+void ReelXSpeedEditor::setParam (const char* id, float value)
+{
+    auto* p = proc.apvts.getParameter (id);
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 (value));
+    p->endChangeGesture();
+}
+
+void ReelXSpeedEditor::showPresets()
+{
+    juce::PopupMenu m;
+    int id = 1;
+    for (const auto& p : kPresets) m.addItem (id++, p.name);
+    juce::Component::SafePointer<ReelXSpeedEditor> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetKey), [self] (int r)
+    {
+        if (self == nullptr || r < 1) return;
+        const auto& p = kPresets[r - 1];
+        self->setParam ("speed", p.speed);
+        self->setParam ("sync", (float) p.sync);
+    });
+}
+
+void ReelXSpeedEditor::showSync()
+{
+    juce::PopupMenu m;
+    const int now = (int) proc.apvts.getRawParameterValue ("sync")->load();
+    for (int i = 0; i < 6; ++i) m.addItem (i + 1, kSyncNames[i], true, i == now);
+    juce::Component::SafePointer<ReelXSpeedEditor> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (syncKey), [self] (int r)
+    {
+        if (self != nullptr && r > 0) self->setParam ("sync", (float) (r - 1));
+    });
+}
+
 void ReelXSpeedEditor::timerCallback()
 {
+    const int sync = juce::jlimit (0, 5, (int) proc.apvts.getRawParameterValue ("sync")->load());
+    juce::String name ("PRESETS");
+    for (const auto& p : kPresets)
+        if (p.sync == sync && std::abs (p.speed - knob.getValue()) < 0.0005f) name = p.name;
+    presetKey.setText (name);
+    syncKey.setText (juce::String ("SYNC ") + kSyncNames[sync]);
     const float v = knob.getValue();
     scene.setSpeed (v);
     const auto txt = juce::String (v, 2) + "x";

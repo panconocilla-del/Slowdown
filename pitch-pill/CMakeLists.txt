@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
-project(PitchPill VERSION 0.1.0)
+project(PitchPill VERSION 0.2.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -13,12 +13,18 @@ else()
     FetchContent_MakeAvailable(juce)
 endif()
 
+set(PILL_FORMATS VST3)
+if(APPLE)
+    list(APPEND PILL_FORMATS AU)
+endif()
+
 juce_add_plugin(PitchPill
     COMPANY_NAME "panconocilla"
     PRODUCT_NAME "PITCH PILL"
     PLUGIN_MANUFACTURER_CODE Pcnc
     PLUGIN_CODE Ppil
-    FORMATS VST3
+    FORMATS ${PILL_FORMATS}
+    BUNDLE_ID com.panconocilla.pitchpill
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -27,20 +33,22 @@ juce_add_plugin(PitchPill
     VST3_CATEGORIES Fx "Pitch Shift"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(PitchPillAssets SOURCES Assets/sticker.png)
+
 set(PILL_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PillScreen.cpp)
 target_sources(PitchPill PRIVATE ${PILL_SOURCES})
-set(PILL_INCLUDES Source third_party/signalsmith-stretch/include third_party/signalsmith-linear/include)
+set(PILL_INCLUDES Source ../common third_party/signalsmith-stretch/include third_party/signalsmith-linear/include)
 target_include_directories(PitchPill PRIVATE ${PILL_INCLUDES})
 if(MSVC)
     target_compile_options(PitchPill PRIVATE /bigobj)
 endif()
 target_compile_definitions(PitchPill PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
-target_link_libraries(PitchPill PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+target_link_libraries(PitchPill PRIVATE PitchPillAssets juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
 if(PILL_SNAPSHOT)
     juce_add_console_app(pill_snapshot)
     target_sources(pill_snapshot PRIVATE tests/ui_snapshot.cpp ${PILL_SOURCES})
     target_include_directories(pill_snapshot PRIVATE ${PILL_INCLUDES})
     target_compile_definitions(pill_snapshot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(pill_snapshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    target_link_libraries(pill_snapshot PRIVATE PitchPillAssets juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()

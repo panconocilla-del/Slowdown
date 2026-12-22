@@ -3,16 +3,18 @@
 Plugin VST3 de una sola perilla: cambia la velocidad de la cinta (varispeed) de 0.50x a 1.50x. El tono y la duración cambian a la vez, como en una cinta real. En la pantalla verde, una tortuga se duerme cuando la velocidad baja y sale disparada cuando sube.
 
 - Por debajo de 1x el sonido se queda atrás y se alarga.
-- Por encima de 1x se acelera hasta alcanzar otra vez el audio de la pista y, una vez sincronizado, sigue a 1x.
+- Por encima de 1x se acelera hasta alcanzar el audio de la pista. Cuando ya no queda cinta entra el TURBO: el tono sigue arriba, sin cambiar la duración.
 - Al darle al play en Ableton, o al saltar a otro punto de la canción, empieza de nuevo sincronizado.
+- SYNC (1/4, 1/2, 1, 2 o 4 compases): por debajo de 1x, la cinta vuelve a engancharse a la canción en cada división del tempo.
+- PRESETS con ajustes listos. Todos los saltos llevan un fundido de 8 ms para que no suene un clic.
 - El LED rojo se enciende mientras el sonido va por detrás de la pista.
 
 ## Compilar
 
-GitHub Actions lo compila para Windows en cada push. El resultado (`REEL-X-Speed-Windows.zip`) queda en la rama `builds`.
+GitHub Actions lo compila para Windows (VST3) y Mac (VST3 y AU) en cada push a `main`. Los resultados quedan en las ramas `builds` y `builds-mac`. La rama `mejoras` deja los suyos en `prueba-builds`, `prueba-builds-mac`, etc. La versión de Mac no está notarizada por Apple.
 
 En local: `cmake -S . -B build && cmake --build build --config Release --target ReelXSpeed_VST3`
 
 # PITCH PILL
 
-Pitch shifter VST3, en la carpeta `pitch-pill/`. Cambia el tono sin cambiar la duración: de −24 a +24 semitonos, con cents y dos modos, FAST (unos 50 ms de latencia) y HQ (unos 120 ms, mejor para cambios grandes). En la pantalla hay un blíster de 12 cápsulas: cada semitono saca media cápsula y los cents van rompiendo la siguiente. Usa Signalsmith Stretch (licencia MIT, en `pitch-pill/third_party`). El resultado de la compilación queda en la rama `builds-pitch`.
+Pitch shifter VST3, en la carpeta `pitch-pill/`. Cambia el tono sin cambiar la duración: de −24 a +24 semitonos, con cents y tres modos: LIVE (35 ms), FAST (50 ms) y HQ (120 ms, mejor para mezclas y graves). FORMANT cambia el carácter de la voz, KEEP VOICE lo mantiene natural al mover la nota y MIX mezcla con el original. En la pantalla hay un blíster de 12 cápsulas: cada semitono saca media cápsula y los cents van rompiendo la siguiente. Usa Signalsmith Stretch (licencia MIT, en `pitch-pill/third_party`). El resultado de la compilación queda en las ramas `builds-pitch` y `builds-pitch-mac`.

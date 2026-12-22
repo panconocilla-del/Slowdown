@@ -46,7 +46,7 @@ int main()
     run (0.5, 2.0, "slow down 0.5x", 220);
     run (0.873, 1.0, "fine value 0.873x", 440 * 0.873);
     run (1.5, 1.0, "speed up while behind", 660);
-    run (1.5, 4.0, "speed up until caught up", 440);   // once in sync it plays at 1x
+    run (1.5, 4.0, "speed up until caught up", 660);   // no tape left: turbo keeps the pitch up
     run (1.0, 0.5, "back to 1x", 440);
     std::printf (fails ? "\n%d FAILED\n" : "\nALL OK\n", fails);
     return fails ? 1 : 0;

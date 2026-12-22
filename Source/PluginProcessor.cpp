@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "TempoGrid.h"
 
 static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
@@ -12,6 +13,9 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
             .withLabel ("x")
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 3) + "x"; })
             .withValueFromStringFunction ([] (const juce::String& s) { return s.retainCharacters ("0123456789.").getFloatValue(); })));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "sync", 1 }, "Sync",
+        juce::StringArray { "Off", "1/4", "1/2", "1 Bar", "2 Bars", "4 Bars" }, 0));
     return layout;
 }
 
@@ -22,6 +26,7 @@ ReelXSpeedProcessor::ReelXSpeedProcessor()
       apvts (*this, nullptr, "REELX", makeLayout())
 {
     speedParam = apvts.getRawParameterValue ("speed");
+    syncParam = apvts.getRawParameterValue ("sync");
 }
 
 bool ReelXSpeedProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -51,11 +56,25 @@ void ReelXSpeedProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Restart in sync whenever Ableton starts playing or jumps (loop, click on the timeline)
     bool playing = false;
     juce::int64 hostPos = -1;
+    int gridAt = -1;   // sample of this block where the tape snaps back onto the beat
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             playing = pos->getIsPlaying();
             if (auto ts = pos->getTimeInSamples()) hostPos = *ts;
+
+            const int sync = (int) syncParam->load();
+            const auto ppq = pos->getPpqPosition();
+            const auto bpm = pos->getBpm();
+            if (playing && sync > 0 && ppq && bpm)
+            {
+                const auto sig = pos->getTimeSignature().orFallback (juce::AudioPlayHead::TimeSignature { 4, 4 });
+                const double bar = 4.0 * sig.numerator / juce::jmax (1, sig.denominator);
+                const double grids[] = { 0.0, 1.0, 2.0, bar, 2.0 * bar, 4.0 * bar };
+                // one bar follows the host's bar lines; longer grids count from the start of the song
+                const double origin = sync == 3 ? pos->getPpqPositionOfLastBarStart().orFallback (0.0) : 0.0;
+                gridAt = TempoGrid::nextLine (*ppq, *bpm, getSampleRate(), grids[sync], origin, n);
+            }
         }
 
     if (playing && (! wasPlaying || (hostPos >= 0 && expectedHostPos >= 0 && std::abs (hostPos - expectedHostPos) > 2)))
@@ -65,7 +84,20 @@ void ReelXSpeedProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     expectedHostPos = (playing && hostPos >= 0) ? hostPos + n : -1;
 
     engine.setSpeed (speedParam->load());
-    engine.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), n);
+    const int nch = juce::jmin (2, buffer.getNumChannels());
+    auto run = [&] (int start, int len)
+    {
+        float* ptrs[2] = {};
+        for (int c = 0; c < nch; ++c) ptrs[c] = buffer.getWritePointer (c, start);
+        if (len > 0) engine.process (ptrs, nch, len);
+    };
+    if (gridAt >= 0 && ! engine.isTurbo())
+    {
+        run (0, gridAt);
+        engine.resync();
+        run (gridAt, n - gridAt);
+    }
+    else run (0, n);
     lagSeconds.store ((float) engine.lagSeconds());
 }
 

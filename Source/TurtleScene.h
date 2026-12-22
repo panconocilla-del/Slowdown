@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include "LcdNoise.h"
 #include <algorithm>
 #include <vector>
 
@@ -14,6 +15,7 @@ public:
     TurtleScene();
     void setSpeed (float s) { speed = s; }
     void paint (juce::Graphics&) override;
+    void triggerNoise() { noise.trigger (H); }
 
     static constexpr int W = 120, H = 64, GY = 50;
 
@@ -43,5 +45,5 @@ private:
     std::vector<Part> parts;
     juce::Random rng;
     Mood mood = walk;
-    float glitch = 0, glitchY = 0;
+    LcdNoise noise;
 };

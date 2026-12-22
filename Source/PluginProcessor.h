@@ -38,6 +38,7 @@ public:
 private:
     Varispeed engine;
     std::atomic<float>* speedParam = nullptr;
+    std::atomic<float>* syncParam = nullptr;
     bool wasPlaying = false;
     juce::int64 expectedHostPos = -1;
 

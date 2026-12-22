@@ -26,6 +26,24 @@ private:
     int dragStartY = 0;
 };
 
+// A soft key printed on the LCD: shows a text, opens a menu
+class LcdKey : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    LcdKey();
+    std::function<void()> onClick;
+    void setText (const juce::String& t) { if (t != text) { text = t; repaint(); } }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost (FocusChangeType) override { repaint(); }
+    bool keyPressed (const juce::KeyPress&) override;
+private:
+    juce::String text;
+};
+
 class ReelXSpeedEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -35,9 +53,14 @@ public:
 
 private:
     void timerCallback() override;
+    void setParam (const char* id, float value);
+    void showPresets();
+    void showSync();
     ReelXSpeedProcessor& proc;
     TurtleScene scene;
     SpeedKnob knob;
+    LcdKey presetKey, syncKey;
+    juce::TooltipWindow tips { this, 600 };
     juce::Rectangle<int> screenArea, valueArea, knobArea;
     juce::String shown;
     juce::Image glowImg;    // blurred readout, rebuilt only when the number changes

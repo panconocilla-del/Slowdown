@@ -1,89 +1,137 @@
-name: Build VST3
+name: Build plugins
 
 on:
   push:
-    branches: [main]
+    branches: [main, mejoras]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audio engine tests
+        run: |
+          g++ -O2 -std=c++17 -ISource tests/varispeed_test.cpp -o varispeed_test && ./varispeed_test
+          g++ -O2 -std=c++17 -ISource tests/turbo_test.cpp -o turbo_test && ./turbo_test
+          cd pitch-pill
+          g++ -O2 -std=c++17 -ISource -Ithird_party/signalsmith-stretch/include -Ithird_party/signalsmith-linear/include tests/pitch_test.cpp -o pitch_test && ./pitch_test
+
+  reel-x-speed:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, tag: Windows, suffix: "", flags: "" }
+          - { os: macos-latest, tag: Mac, suffix: "-mac", flags: '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure
-        shell: bash
         run: |
           set -o pipefail
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${{ matrix.flags }}" 2>&1 | tee configure.log
 
       - name: Build
-        shell: bash
         run: |
           set -o pipefail
           cmake --build build --config Release --target ReelXSpeed_VST3 --parallel 4 2>&1 | tee build.log
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cmake --build build --config Release --target ReelXSpeed_AU --parallel 4 2>&1 | tee -a build.log
+          fi
 
       - name: Package
-        shell: pwsh
         run: |
-          $src = Get-ChildItem -Path build -Recurse -Directory -Filter "REEL-X Speed.vst3" | Select-Object -First 1
-          Compress-Archive -Path $src.FullName -DestinationPath "REEL-X-Speed-Windows.zip"
+          mkdir -p pack out
+          find build -type d \( -name "REEL-X Speed.vst3" -o -name "REEL-X Speed.component" \) -prune -exec cp -R {} pack/ \;
+          cd pack
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # Ad-hoc signature: enough to run, not notarised by Apple
+            for p in *.vst3 *.component; do codesign --force --deep -s - "$p"; done
+            zip -qry "../out/REEL-X-Speed-Mac.zip" .
+          else
+            7z a -tzip "../out/REEL-X-Speed-Windows.zip" . > /dev/null
+          fi
 
-      # The finished plugin (or the error log) goes to the "builds" branch
-      - name: Publish to builds branch
+      # The finished plugin (or the error log) goes to its own branch.
+      # Builds of any branch other than main go to "prueba-..." and leave the released ones alone.
+      - name: Publish
         if: always()
-        shell: bash
+        env:
+          TARGET: ${{ github.ref_name != 'main' && 'prueba-' || '' }}builds${{ matrix.suffix }}
         run: |
-          mkdir out
+          mkdir -p out
           cp *.log out/ 2>/dev/null || true
-          cp REEL-X-Speed-Windows.zip out/ 2>/dev/null || true
           echo "${{ job.status }} ${{ github.sha }}" > out/STATUS.txt
           cd out
-          git init -q -b builds
+          git init -q -b "$TARGET"
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "build ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"
 
   pitch-pill:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, tag: Windows, suffix: "", flags: "" }
+          - { os: macos-latest, tag: Mac, suffix: "-mac", flags: '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure
-        shell: bash
         run: |
           set -o pipefail
-          cmake -S pitch-pill -B build-pill -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+          cmake -S pitch-pill -B build-pill -DCMAKE_BUILD_TYPE=Release "${{ matrix.flags }}" 2>&1 | tee configure.log
 
       - name: Build
-        shell: bash
         run: |
           set -o pipefail
           cmake --build build-pill --config Release --target PitchPill_VST3 --parallel 4 2>&1 | tee build.log
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cmake --build build-pill --config Release --target PitchPill_AU --parallel 4 2>&1 | tee -a build.log
+          fi
 
       - name: Package
-        shell: pwsh
         run: |
-          $src = Get-ChildItem -Path build-pill -Recurse -Directory -Filter "PITCH PILL.vst3" | Select-Object -First 1
-          Compress-Archive -Path $src.FullName -DestinationPath "PITCH-PILL-Windows.zip"
+          mkdir -p pack out
+          find build-pill -type d \( -name "PITCH PILL.vst3" -o -name "PITCH PILL.component" \) -prune -exec cp -R {} pack/ \;
+          cd pack
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # Ad-hoc signature: enough to run, not notarised by Apple
+            for p in *.vst3 *.component; do codesign --force --deep -s - "$p"; done
+            zip -qry "../out/PITCH-PILL-Mac.zip" .
+          else
+            7z a -tzip "../out/PITCH-PILL-Windows.zip" . > /dev/null
+          fi
 
-      - name: Publish to builds-pitch branch
+      # The finished plugin (or the error log) goes to its own branch.
+      # Builds of any branch other than main go to "prueba-..." and leave the released ones alone.
+      - name: Publish
         if: always()
-        shell: bash
+        env:
+          TARGET: ${{ github.ref_name != 'main' && 'prueba-' || '' }}builds-pitch${{ matrix.suffix }}
         run: |
-          mkdir out
+          mkdir -p out
           cp *.log out/ 2>/dev/null || true
-          cp PITCH-PILL-Windows.zip out/ 2>/dev/null || true
           echo "${{ job.status }} ${{ github.sha }}" > out/STATUS.txt
           cd out
-          git init -q -b builds-pitch
+          git init -q -b "$TARGET"
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "build ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds-pitch
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"

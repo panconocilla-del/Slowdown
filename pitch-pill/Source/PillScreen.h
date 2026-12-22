@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include "LcdNoise.h"
 #include <vector>
 #include <algorithm>
 
@@ -15,6 +16,7 @@ public:
     PillScreen();
     void setReadout (double shiftSemis, double sourceHz) { shift = shiftSemis; src = sourceHz; }
     void paint (juce::Graphics&) override;
+    void triggerNoise() { noise.trigger (H); }
 
     static constexpr int W = 144, H = 86;
     static juce::String intervalName (int semis);
@@ -30,7 +32,8 @@ private:
     juce::Image scaled;
     double shift = 0, src = 440;
     int lastHalves = 0;
-    float t = 0, glitch = 0, glitchY = 0;
+    float t = 0;
+    LcdNoise noise;
     double lastMs = 0;
     std::vector<Bit> bits;
     juce::Random rng;

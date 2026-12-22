@@ -4,7 +4,7 @@
 #include "PillScreen.h"
 
 // Matte plastic knob for one parameter. Drag up/down, Shift = fine, wheel, double-click = default.
-class Knob : public juce::Component
+class Knob : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Knob (juce::RangedAudioParameter& p, float pixelsForFullRange, float wheelStep);
@@ -26,21 +26,24 @@ private:
     juce::Image grain;
 };
 
-// Two-position slide switch: FAST / HQ
-class ModeSwitch : public juce::Component
+// Slide switch with two or three positions. Each position sends one parameter value.
+class SlideSwitch : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit ModeSwitch (juce::RangedAudioParameter& p);
+    struct Pos { juce::String label; float value; };
+    SlideSwitch (juce::RangedAudioParameter& p, std::vector<Pos> positions);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
 private:
+    void choose (int i);
+    std::vector<Pos> positions;
+    int current = 0;
     juce::ParameterAttachment attach;
-    bool hq = false;
 };
 
-// Reference frequency shown on the screen: drag up/down to change, double-click = 440
-class SourceBox : public juce::Component
+// The example note on the LCD (it does not change the sound): drag up/down, double-click = 440
+class SourceBox : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit SourceBox (juce::ValueTree& state);
@@ -68,10 +71,11 @@ private:
     void buildPlate();
     PitchPillProcessor& proc;
     PillScreen screen;
-    Knob semis, cents;
-    ModeSwitch modeSwitch;
+    Knob semis, cents, formant, mix;
+    SlideSwitch modeSwitch, keepSwitch;
     SourceBox source;
-    juce::Rectangle<int> screenArea, semisLabel, centsLabel, modeLabel, srcLabel;
+    juce::Rectangle<int> screenArea, semisLabel, centsLabel, formantLabel, mixLabel, modeLabel, keepLabel;
     juce::Image plateImg;
-    juce::String semisText, centsText;
+    juce::String semisText, centsText, formantText, mixText;
+    juce::TooltipWindow tips { this, 600 };
 };

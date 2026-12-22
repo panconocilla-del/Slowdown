@@ -2,8 +2,8 @@
 #include <cmath>
 
 // 80s reflective LCD: 4 shades from dark to background
-static const juce::Colour kPal[4] = { juce::Colour (0xff1f2a1c), juce::Colour (0xff4a5a3a),
-                                      juce::Colour (0xff9aa77a), juce::Colour (0xffc5cf9f) };
+static const juce::Colour kPal[4] = { juce::Colour (0xff16301a), juce::Colour (0xff376238),
+                                      juce::Colour (0xff85b56a), juce::Colour (0xffb2d987) };
 
 static constexpr int kCols = 6, kRows = 2;
 static constexpr int kPocketW = 19, kPocketH = 11;
@@ -75,8 +75,7 @@ void PillScreen::drawPocket (int x, int y, bool, float leftAmt, float rightAmt)
 void PillScreen::step (float dt)
 {
     t += dt;
-    if (glitch > 0) glitch -= dt;
-    else if (rng.nextFloat() < dt * 0.06f) { glitch = 0.08f + rng.nextFloat() * 0.1f; glitchY = rng.nextFloat(); }
+    noise.step (dt, H);
 
     const double a = std::min (24.0, std::abs (shift));
     const int halves = (int) std::floor (a + 1e-6);
@@ -152,17 +151,15 @@ void PillScreen::paint (juce::Graphics& g)
     {
         juce::Image::BitmapData bd (scaled, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < sh; ++y)
+        {
+            const int row = y / scale, push = noise.rowShift (row);
             for (int x = 0; x < sw; ++x)
-                bd.setPixelColour (x, y, kPal[pix[(size_t) ((y / scale) * W + (x / scale))]]);
+                bd.setPixelColour (x, y, kPal[pix[(size_t) (row * W + juce::jlimit (0, W - 1, x / scale - push))]]);
+        }
     }
     g.fillAll (kPal[3]);
     const int ox = (b.getWidth() - sw) / 2, oy = (b.getHeight() - sh) / 2;
     g.drawImageAt (scaled, ox, oy);
-    if (glitch > 0)
-    {
-        const int bandH = scale * (3 + (int) (glitchY * 5)), by = (int) (glitchY * (float) (sh - bandH));
-        g.drawImage (scaled, ox + scale * 3, oy + by, sw, bandH, 0, by, sw, bandH);
-    }
 
     const auto area = juce::Rectangle<float> ((float) ox, (float) oy, (float) sw, (float) sh);
     const float S = (float) scale;
@@ -176,12 +173,13 @@ void PillScreen::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (mono, S * 7.0f, juce::Font::bold));
     g.drawText (intervalName (semis).toUpperCase(), area.getX() + S * 4, area.getY() + S * 50, area.getWidth() - S * 20, S * 9, juce::Justification::centredLeft);
     g.setFont (juce::FontOptions (mono, S * 5.6f, juce::Font::bold));
-    juce::String line = "RATIO " + juce::String (ratio, 4) + "   "
-                      + juce::String (src, src < 1000 ? 1 : 0) + " > " + juce::String (dst, dst < 1000 ? 1 : 0) + " HZ";
+    juce::String line = "EXAMPLE: " + juce::String (src, src < 1000 ? 1 : 0) + " HZ > " + juce::String (dst, dst < 1000 ? 1 : 0) + " HZ";
     g.drawText (line, area.getX() + S * 4, area.getY() + S * 62, area.getWidth() - S * 8, S * 8, juce::Justification::centredLeft);
     g.setColour (kPal[1]);
     g.drawText ("PITCH PILL  " + juce::String (shift >= 0 ? "+" : "") + juce::String (shift, 2) + " ST",
                 area.getX() + S * 4, area.getY() + S * 73, area.getWidth() - S * 8, S * 8, juce::Justification::centredLeft);
+
+    noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 
     // pixel gaps
     g.setColour (kPal[0].withAlpha (0.06f));
@@ -200,7 +198,7 @@ void PillScreen::paint (juce::Graphics& g)
         juce::ColourGradient rot (kPal[0].withAlpha (0.5f), c.x, c.y, kPal[0].withAlpha (0.0f), c.x + rr, c.y, true);
         g.setGradientFill (rot);
         g.fillEllipse (c.x - rr, c.y - rr * 0.8f, 2 * rr, 1.6f * rr);
-        g.setColour (juce::Colour (0xffe6f0b0).withAlpha (0.16f));
+        g.setColour (juce::Colour (0xffd2f5a0).withAlpha (0.16f));
         g.drawEllipse (c.x - rr * 1.02f, c.y - rr * 0.84f, rr * 2.04f, rr * 1.68f, 1.5f);
     }
     juce::ColourGradient vig (kPal[0].withAlpha (0.0f), area.getCentreX(), area.getCentreY(), kPal[0].withAlpha (0.32f), area.getX(), area.getY(), true);

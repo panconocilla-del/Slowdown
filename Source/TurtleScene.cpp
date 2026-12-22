@@ -219,8 +219,7 @@ void TurtleScene::step (float dt)
     const float v = (m == sleep) ? 0.0f : 20.0f * s * s * s * (m == turbo ? 1.4f : 1.0f);
     scroll += v * dt;
     phase += dt * ((m == sleep) ? 0.0f : 5.0f * s * s * (m == turbo ? 1.6f : 1.0f));
-    if (glitch > 0) glitch -= dt;
-    else if (rng.nextFloat() < dt * 0.07f) { glitch = 0.08f + rng.nextFloat() * 0.12f; glitchY = rng.nextFloat(); }
+    noise.step (dt, H);
     if (blink > 0) blink -= dt;
     else if (rng.nextFloat() < dt * 0.35f) blink = 0.12f;
 
@@ -326,20 +325,17 @@ void TurtleScene::paint (juce::Graphics& g)
     {
         juce::Image::BitmapData bd (scaled, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < sh; ++y)
+        {
+            const int row = y / scale, push = noise.rowShift (row);
             for (int x = 0; x < sw; ++x)
-                bd.setPixelColour (x, y, kPal[pix[(size_t) ((y / scale) * W + (x / scale))]]);
+                bd.setPixelColour (x, y, kPal[pix[(size_t) (row * W + juce::jlimit (0, W - 1, x / scale - push))]]);
+        }
     }
 
     g.fillAll (kPal[3]);
     const int ox = (b.getWidth() - sw) / 2, oy = (b.getHeight() - sh) / 2;
     g.drawImageAt (scaled, ox, oy);
 
-    // signal glitch: a band of the picture jumps sideways for a moment
-    if (glitch > 0)
-    {
-        const int bandH = scale * (3 + (int) (glitchY * 5)), by = (int) (glitchY * (float) (sh - bandH));
-        g.drawImage (scaled, ox + scale * 3, oy + by, sw, bandH, 0, by, sw, bandH);
-    }
 
     static const char* labels[] = { "ZZZ...", "CHILL", "WALK", "RUN!", "TURBO!!" };
     g.setColour (kPal[0]);
@@ -348,6 +344,8 @@ void TurtleScene::paint (juce::Graphics& g)
 
     const auto area = juce::Rectangle<float> ((float) ox, (float) oy, (float) sw, (float) sh);
     const float S = (float) scale;
+
+    noise.paint (g, area, S, W, H, kPal[0], kPal[3]);
 
     // the gaps between LCD pixels
     g.setColour (kPal[0].withAlpha (0.07f));

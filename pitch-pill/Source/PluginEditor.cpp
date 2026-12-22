@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "BinaryData.h"
 #include <cmath>
 
 namespace
@@ -179,41 +180,57 @@ void Knob::paint (juce::Graphics& g)
     }
 }
 
-//============================== mode switch
-ModeSwitch::ModeSwitch (juce::RangedAudioParameter& p)
-    : attach (p, [this] (float v) { hq = v > 0.5f; repaint(); }, nullptr)
+//============================== slide switch
+SlideSwitch::SlideSwitch (juce::RangedAudioParameter& p, std::vector<Pos> ps)
+    : positions (std::move (ps)),
+      attach (p, [this] (float v)
+      {
+          for (int i = 0; i < (int) positions.size(); ++i)
+              if (std::abs (positions[(size_t) i].value - v) < 0.5f) current = i;
+          repaint();
+      }, nullptr)
 {
     setWantsKeyboardFocus (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     attach.sendInitialUpdate();
-    setTitle ("Mode");
 }
-void ModeSwitch::mouseDown (const juce::MouseEvent&) { attach.setValueAsCompleteGesture (hq ? 0.0f : 1.0f); }
-bool ModeSwitch::keyPressed (const juce::KeyPress& k)
+void SlideSwitch::choose (int i) { attach.setValueAsCompleteGesture (positions[(size_t) i].value); }
+void SlideSwitch::mouseDown (const juce::MouseEvent& e)
 {
-    if (k.isKeyCode (juce::KeyPress::spaceKey) || k.isKeyCode (juce::KeyPress::returnKey)) { attach.setValueAsCompleteGesture (hq ? 0.0f : 1.0f); return true; }
+    const int n = (int) positions.size();
+    if (n == 2) choose (1 - current);
+    else choose (juce::jlimit (0, n - 1, e.x * n / juce::jmax (1, getWidth())));
+}
+bool SlideSwitch::keyPressed (const juce::KeyPress& k)
+{
+    const int n = (int) positions.size();
+    if (k.isKeyCode (juce::KeyPress::spaceKey) || k.isKeyCode (juce::KeyPress::returnKey)) { choose ((current + 1) % n); return true; }
+    if (k.isKeyCode (juce::KeyPress::leftKey) && current > 0) { choose (current - 1); return true; }
+    if (k.isKeyCode (juce::KeyPress::rightKey) && current < n - 1) { choose (current + 1); return true; }
     return false;
 }
-void ModeSwitch::paint (juce::Graphics& g)
+void SlideSwitch::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (2);
-    auto slot = b.removeFromTop (b.getHeight() * 0.55f).reduced (4, 2);
+    auto slot = b.removeFromTop (b.getHeight() * 0.58f).reduced (4, 2);
+    const float n = (float) positions.size();
     g.setColour (juce::Colours::white.withAlpha (0.35f));
     g.drawRoundedRectangle (slot.translated (0, 1.2f), 6.0f, 1.2f);
     g.setColour (bezel);
     g.fillRoundedRectangle (slot, 6.0f);
-    auto thumb = slot.reduced (3).withWidth (slot.getWidth() * 0.5f - 3);
-    if (hq) thumb.setX (slot.getCentreX());
+    auto lane = slot.reduced (3);
+    const auto thumb = lane.withWidth (lane.getWidth() / n).translated (lane.getWidth() / n * (float) current, 0);
     juce::ColourGradient tg (knobHi, thumb.getX(), thumb.getY(), knobLo, thumb.getX(), thumb.getBottom(), false);
     g.setGradientFill (tg);
     g.fillRoundedRectangle (thumb, 4.0f);
     g.setColour (juce::Colour (0xffb5ab9a));
     for (int i = -1; i <= 1; ++i) g.drawVerticalLine ((int) (thumb.getCentreX() + (float) i * 3), thumb.getY() + 4, thumb.getBottom() - 4);
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold));
-    g.setColour (ink.withAlpha (hq ? 0.45f : 1.0f));
-    g.drawText ("FAST", b.withWidth (b.getWidth() * 0.5f), juce::Justification::centred);
-    g.setColour (ink.withAlpha (hq ? 1.0f : 0.45f));
-    g.drawText ("HQ", b.withTrimmedLeft (b.getWidth() * 0.5f), juce::Justification::centred);
+    for (int i = 0; i < (int) positions.size(); ++i)
+    {
+        g.setColour (ink.withAlpha (i == current ? 1.0f : 0.6f));
+        g.drawText (positions[(size_t) i].label, b.withWidth (b.getWidth() / n).translated (b.getWidth() / n * (float) i, 0), juce::Justification::centred);
+    }
     if (hasKeyboardFocus (false)) { g.setColour (ink); g.drawRoundedRectangle (slot.expanded (3), 8.0f, 2.0f); }
 }
 
@@ -221,7 +238,9 @@ void ModeSwitch::paint (juce::Graphics& g)
 SourceBox::SourceBox (juce::ValueTree& state) : tree (state)
 {
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    setTitle ("Source frequency");
+    setTitle ("Example note");
+    setTooltip ("Example only, it does not change the sound: drag to see where any note ends up");
+    setRepaintsOnMouseActivity (true);
 }
 double SourceBox::get() const { return (double) tree.getProperty ("sourceFreq", 440.0); }
 void SourceBox::set (double hz) { tree.setProperty ("sourceFreq", juce::jlimit (20.0, 20000.0, std::round (hz * 10) / 10), nullptr); repaint(); }
@@ -234,8 +253,7 @@ void SourceBox::mouseDrag (const juce::MouseEvent& e)
 void SourceBox::mouseDoubleClick (const juce::MouseEvent&) { set (440.0); }
 void SourceBox::paint (juce::Graphics& g)
 {
-    const double v = get();
-    valueWindow (g, getLocalBounds().toFloat().reduced (2), juce::String (v, v < 1000 ? 1 : 0), 18.0f);
+    if (isMouseOver()) { g.setColour (juce::Colour (0xff1f2a1c).withAlpha (0.15f)); g.fillRect (getLocalBounds()); }
 }
 
 //============================== editor
@@ -243,11 +261,25 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       semis (*p.apvts.getParameter ("semitones"), 260.0f, 1.0f),
       cents (*p.apvts.getParameter ("cents"), 200.0f, 1.0f),
-      modeSwitch (*p.apvts.getParameter ("mode")),
+      formant (*p.apvts.getParameter ("formant"), 200.0f, 0.5f),
+      mix (*p.apvts.getParameter ("mix"), 160.0f, 2.0f),
+      modeSwitch (*p.apvts.getParameter ("mode"), { { "LIVE", 2.0f }, { "FAST", 0.0f }, { "HQ", 1.0f } }),
+      keepSwitch (*p.apvts.getParameter ("keepvoice"), { { "OFF", 0.0f }, { "ON", 1.0f } }),
       source (p.apvts.state)
 {
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
+    formant.setTitle ("Formant");
+    mix.setTitle ("Mix");
+    modeSwitch.setTitle ("Mode");
+    keepSwitch.setTitle ("Keep voice");
+    formant.setTooltip ("Voice character: down = bigger, deeper; up = smaller, thinner. The note does not move");
+    mix.setTooltip ("Balance between the original and the shifted sound");
+    modeSwitch.setTooltip ("LIVE: 35 ms, to sing through it.  FAST: 50 ms, vocals and leads.  HQ: 120 ms, full mixes and bass");
+    keepSwitch.setTooltip ("ON: the voice keeps its natural character when the note moves (no chipmunk)");
+    addAndMakeVisible (formant);
+    addAndMakeVisible (mix);
+    addAndMakeVisible (keepSwitch);
     addAndMakeVisible (screen);
     addAndMakeVisible (semis);
     addAndMakeVisible (cents);
@@ -261,14 +293,19 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
-    semis.setBounds (560, 46, 180, 180);
-    semisLabel = { 560, 226, 180, 40 };
-    cents.setBounds (506, 268, 92, 92);
-    centsLabel = { 506, 352, 92, 20 };
-    modeSwitch.setBounds (608, 280, 96, 56);
-    modeLabel = { 608, 336, 96, 20 };
-    source.setBounds (714, 286, 88, 40);
-    srcLabel = { 704, 336, 108, 20 };
+    semis.setBounds (500, 48, 174, 174);
+    semisLabel = { 500, 224, 174, 40 };
+    formant.setBounds (694, 50, 96, 96);
+    formantLabel = { 678, 144, 128, 18 };
+    keepSwitch.setBounds (696, 174, 92, 52);
+    keepLabel = { 678, 226, 128, 18 };
+    cents.setBounds (496, 266, 88, 88);
+    centsLabel = { 486, 350, 108, 18 };
+    mix.setBounds (590, 266, 88, 88);
+    mixLabel = { 580, 350, 108, 18 };
+    modeSwitch.setBounds (684, 282, 118, 56);
+    modeLabel = { 684, 350, 118, 18 };
+    source.setBounds (screenArea.getX() + 22, screenArea.getY() + 12 + 189, 350, 28);
     buildPlate();
 }
 
@@ -357,13 +394,19 @@ void PitchPillEditor::timerCallback()
 {
     const double shift = proc.getShift();
     screen.setReadout (shift, source.get());
+    const float fo = proc.apvts.getRawParameterValue ("formant")->load();
+    const auto s3 = (fo > 0.04f ? "+" : "") + juce::String (fo, 1);
+    const auto s4 = juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("mix")->load())) + "%";
     const int st = (int) proc.apvts.getRawParameterValue ("semitones")->load();
     const int ct = (int) std::lround (proc.apvts.getRawParameterValue ("cents")->load());
     const auto s1 = (st > 0 ? "+" : "") + juce::String (st);
     const auto s2 = (ct > 0 ? "+" : "") + juce::String (ct);
-    if (s1 != semisText || s2 != centsText) { semisText = s1; centsText = s2; repaint(); }
+    if (s1 != semisText || s2 != centsText || s3 != formantText || s4 != mixText)
+    {
+        semisText = s1; centsText = s2; formantText = s3; mixText = s4;
+        repaint();
+    }
     else repaint (getLocalBounds().removeFromTop (46));
-    source.repaint();
 }
 
 void PitchPillEditor::paint (juce::Graphics& g)
@@ -373,9 +416,9 @@ void PitchPillEditor::paint (juce::Graphics& g)
     const auto ground = pinkTop.interpolatedWith (faded, 0.3f);
 
     wornText (g, "PITCH PILL", { 28, 14, 160, 22 }, juce::Justification::centredLeft, 17.0f, ground, 3);
-    wornText (g, "panconocilla  PITCH SHIFTER", { getWidth() - 330, 16, 270, 20 }, juce::Justification::centredRight, 12.0f, ground, 9);
+    wornText (g, "PITCH SHIFTER", { getWidth() - 200, 16, 140, 20 }, juce::Justification::centredRight, 12.0f, ground, 9);
 
-    const bool on = std::abs (proc.getShift()) > 0.001;
+    const bool on = std::abs (proc.getShift()) > 0.001 || std::abs (proc.apvts.getRawParameterValue ("formant")->load()) > 0.04f;
     const juce::Rectangle<float> led ((float) getWidth() - 44, 20, 12, 12);
     g.setColour (juce::Colour (0xff8d877a)); g.fillEllipse (led.expanded (2.5f));
     g.setColour (on ? ledOn : juce::Colour (0xff4e1511)); g.fillEllipse (led);
@@ -392,10 +435,17 @@ void PitchPillEditor::paint (juce::Graphics& g)
     g.setGradientFill (bz);
     g.fillRoundedRectangle (sa, 10.0f);
 
+    // the same sticker as REEL-X Speed (2x image drawn at half size)
+    static const juce::Image sticker = juce::ImageCache::getFromMemory (BinaryData::sticker_png, BinaryData::sticker_pngSize);
+    g.setOpacity (1.0f);
+    g.drawImage (sticker, juce::Rectangle<float> (330.0f, 8.0f, 135.0f, 45.0f));
+
     // labels and readouts
     valueWindow (g, semisLabel.withSizeKeepingCentre (96, 32).translated (0, -6).toFloat(), semisText, 22.0f);
     wornText (g, "SEMITONES", semisLabel.withTrimmedTop (28), juce::Justification::centred, 12.0f, ground, 21);
     wornText (g, "CENTS " + centsText, centsLabel, juce::Justification::centred, 11.0f, ground, 27);
     wornText (g, "MODE", modeLabel, juce::Justification::centred, 11.0f, ground, 33);
-    wornText (g, "SOURCE HZ", srcLabel, juce::Justification::centred, 11.0f, ground, 39);
+    wornText (g, "FORMANT " + formantText, formantLabel, juce::Justification::centred, 11.0f, ground, 39);
+    wornText (g, "MIX " + mixText, mixLabel, juce::Justification::centred, 11.0f, ground, 45);
+    wornText (g, "KEEP VOICE", keepLabel, juce::Justification::centred, 11.0f, ground, 51);
 }

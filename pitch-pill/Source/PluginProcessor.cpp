@@ -9,7 +9,12 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "cents", 1 }, "Cents",
         juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("c")));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode", 1 }, "Mode",
-        juce::StringArray { "Fast", "HQ" }, 0));
+        juce::StringArray { "Fast", "HQ", "Live" }, 0));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "formant", 1 }, "Formant",
+        juce::NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("st")));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "keepvoice", 1 }, "Keep Voice", false));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 }, "Mix",
+        juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f, juce::AudioParameterFloatAttributes().withLabel ("%")));
     return l;
 }
 
@@ -22,6 +27,9 @@ PitchPillProcessor::PitchPillProcessor()
     semis = apvts.getRawParameterValue ("semitones");
     cents = apvts.getRawParameterValue ("cents");
     mode = apvts.getRawParameterValue ("mode");
+    formant = apvts.getRawParameterValue ("formant");
+    keepVoice = apvts.getRawParameterValue ("keepvoice");
+    mix = apvts.getRawParameterValue ("mix");
     if (! apvts.state.hasProperty ("sourceFreq")) apvts.state.setProperty ("sourceFreq", 440.0, nullptr);
 }
 
@@ -38,9 +46,10 @@ void PitchPillProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     maxBlock = std::max (64, samplesPerBlock);
-    engineHQ = mode->load() > 0.5f;
-    engine.prepare (sr, getTotalNumOutputChannels(), maxBlock, engineHQ);
     engine.setShift (getShift());
+    engine.setFormant (formant->load(), keepVoice->load() > 0.5f);
+    engine.setMix (mix->load() / 100.0f);
+    engine.prepare (sr, getTotalNumOutputChannels(), maxBlock, juce::roundToInt (mode->load()));
     setLatencySamples (engine.latency());
 }
 
@@ -50,13 +59,10 @@ void PitchPillProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const int n = buffer.getNumSamples();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c) buffer.clear (c, 0, n);
 
-    const bool hq = mode->load() > 0.5f;
-    if (hq != engineHQ)   // switching mode changes the latency: rebuild and tell the host
-    {
-        engineHQ = hq;
-        engine.prepare (sr, getTotalNumOutputChannels(), maxBlock, engineHQ);
+    if (engine.setMode (juce::roundToInt (mode->load())))   // another mode, another latency: tell the host
         setLatencySamples (engine.latency());
-    }
+    engine.setFormant (formant->load(), keepVoice->load() > 0.5f);
+    engine.setMix (mix->load() / 100.0f);
     engine.setShift (getShift());
     engine.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), n);
 }
