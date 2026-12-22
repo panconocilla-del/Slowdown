@@ -162,10 +162,23 @@ float Knob::yFor (double st) const
 double Knob::stFor (float y) const
 {
     const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
-    return juce::jlimit (-24.0, 24.0, (y1 - y) / (y1 - y0) * 48.0 - 24.0);
+    return (y1 - y) / (y1 - y0) * 48.0 - 24.0;       // goes on past the ends: choose() stops there
 }
 float Knob::capY() const { return yFor (held && chosen ? choice : (double) value); }
 
+// pointer: the pitch under the pointer, past the ends too. moved: what it moved since the last time. In semitones
+double Knob::follow (double pointer, double moved) const
+{
+    const double px = 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom), step = std::abs (moved) / px;
+    const double small = juce::jlimit (0.0, 1.0, (8.0 - step) / 5.0);        // 1: a careful move. 0: a sweep, which closes the gap
+    const double gap = pointer - moved - loose;
+    double to = loose + moved * (small * 0.01 / (kSlackPixels * px) + 1.0 - small);
+    if (gap * moved > 0) to += (1.0 - small) * juce::jlimit (-std::abs (moved), std::abs (moved), gap);
+    else if (small <= 0) to = pointer;
+    // less slack close to the ends, so that both are reached a few pixels past them
+    auto slack = [px] (double left) { return px * juce::jlimit (0.0, kSlack, left / px + 10.0); };
+    return juce::jlimit (-24.0, 24.0, juce::jlimit (pointer - slack (24.0 - pointer), pointer + slack (pointer + 24.0), to));
+}
 void Knob::choose (double st)
 {
     choice = std::round (juce::jlimit (-24.0, 24.0, st) * 100.0) / 100.0;     // rounded here and only here, to the cent
@@ -220,6 +233,8 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     dragY = e.getScreenY();
     from = e.position.y;
     dragStart = value;
+    loose = value;
+    lastY = from;
     attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
@@ -232,14 +247,23 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
         from = e.position.y;
         dragStart = chosen ? (float) choice : value;
         grab = e.position.y - yFor (dragStart);
+        loose = dragStart;
+        lastY = from;
         return;
     }
     // fractions of a pixel count too (sharp screens send them): waiting for a whole one would start with a jerk
     const float up = from - e.position.y;
     if (role != plain && ! chosen && up == 0) return;
-    // Plain drag of the fader: the cap goes with the pointer, and one pixel is 48 / 314 semitones, 15 cents.
     // Shift: only the distance counts, always from where Shift was pressed, so no part of a cent gets lost
-    if (role == fader && ! fine) { choose (stFor (e.position.y - grab)); return; }
+    if (role == fader && ! fine)
+    {
+        if (e.position.y == lastY) return;
+        const double here = stFor (e.position.y - grab);
+        loose = follow (here, here - stFor (lastY - grab));
+        lastY = e.position.y;
+        choose (loose);
+        return;
+    }
     if (role != plain) { choose ((double) dragStart + (double) up * 0.01 / (fine ? kFinePixels : 1.0)); return; }
     const auto r = param.getNormalisableRange();
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * (shift ? 0.15f : 1.0f), true);

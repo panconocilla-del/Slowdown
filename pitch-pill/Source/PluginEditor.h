@@ -38,7 +38,14 @@ private:
     float yFor (double st) const;
     double stFor (float y) const;
     void choose (double st);
-    static constexpr double kFinePixels = 3.0;       // with Shift, this far for every cent
+    static constexpr double kFinePixels = 4.0;       // with Shift, this far for every cent
+    // The plain drag: one pixel of the scale is 15 cents, too much for a small move. So the cap hangs from
+    // the pointer with some slack, at most half a cap. Inside the slack a cent takes 2 pixels; once it is
+    // taken up, the cap goes along one to one. No clock in it: slow or fast, it never stays behind
+    static constexpr double kSlack = 14.0, kSlackPixels = 2.0;
+    double follow (double pointer, double moved) const;
+    double loose = 0;                                // where the drag has it, before rounding to the cent
+    float lastY = 0;
     void parameterMoved (float v);
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;
