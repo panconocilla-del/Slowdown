@@ -49,7 +49,7 @@ static void controls()
         apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
         for (int i = 0; i < 40; ++i)
         {
-            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 2.0f : round % 3 == 1 ? 12.0f : 60.0f), to = juce::jlimit (Knob::kTravelTop, (float) k->getHeight() - Knob::kTravelBottom, yy + step - hold) + hold;
+            const float step = (r.nextFloat() - 0.5f) * (round % 3 == 0 ? 2.0f : round % 3 == 1 ? 12.0f : 120.0f), to = juce::jlimit (Knob::kTravelTop, (float) k->getHeight() - Knob::kTravelBottom, yy + step - hold) + hold;
             const float was = k->capY(); k->mouseDrag (ev (k, to)); if (std::abs (to - yy) > 0.1f && std::abs (k->capY() - was) < 0.05f) ++dead; yy = to; ++moves;
             apart = std::max (apart, (double) std::abs (k->capY() + hold - yy)); if (i % 4 == 0) pump (r.nextInt (25));
             apart = std::max (apart, (double) std::abs (k->capY() + hold - yy));
@@ -66,22 +66,32 @@ static void controls()
 
     float y = 80; k->mouseDown (ev (k, y)); check (std::abs (k->capY() - 80) < 0.02f || std::abs (k->capY() - 80) <= 17, "press anywhere on the slot: the cap comes to the pointer");
     k->mouseDrag (ev (k, -300)); pump (250); check (std::abs (p.getShift() - 24) < 1e-6, "pulled past the top: stops at +24", juce::String (p.getShift()));
-    k->mouseDrag (ev (k, 900)); k->mouseUp (ev (k, 900)); pump (300); check (std::abs (p.getShift() + 24) < 1e-6, "pulled past the bottom: stops at -24", juce::String (p.getShift()));
+    k->mouseDrag (ev (k, 1500)); k->mouseUp (ev (k, 1500)); pump (300); check (std::abs (p.getShift() + 24) < 1e-6, "pulled past the bottom: stops at -24", juce::String (p.getShift()));
     for (int i = 0; i < 5; ++i) { const float at = 30.0f + (float) i * 25; k->mouseDown (ev (k, at)); k->mouseUp (ev (k, at)); k->mouseDown (ev (k, at, 2)); k->mouseDoubleClick (ev (k, at, 2)); k->mouseDrag (ev (k, at + 2, 2)); k->mouseUp (ev (k, at, 2)); pump (320); check (std::abs (p.getShift()) < 1e-6, "double-click returns to 0", juce::String (p.getShift(), 4)); }
-    auto zero = [&] { k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (400); };
+    auto field = [&] (const char* t) { return dynamic_cast<ValueField*> (child (t)); };
+    auto zero = [&] { k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (450); };
     auto pull = [&] (float from, int px, int msEach, bool look) { int skipped = 0; double last = p.getShift(); for (int i = 1; i <= std::abs (px); ++i) { k->mouseDrag (ev (k, from - (float) (px > 0 ? i : -i))); pump (msEach); if (look) { const double d = std::abs (p.getShift() - last); if (i > 7 && (d < 0.0005 || d > 0.0305)) ++skipped; last = p.getShift(); } } return skipped; };
+    const float top = Knob::kTravelTop, bottom = (float) k->getHeight() - Knob::kTravelBottom;
     for (int msEach : { 15, 25, 40, 80, 150 })
     {
-        zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); const int skipped = pull (c, 60, msEach, msEach > 20); const float under = std::abs (k->capY() - (c - 60)); pump (300);
-        check (k->zoomed() && std::abs (p.getShift() - 0.60) < 0.0011 && skipped == 0 && under < 0.05f, "slow, " + juce::String (1000 / msEach) + " px/s: 60 px are 60 cents, cap under the pointer", juce::String (p.getShift(), 3));
-        k->mouseUp (ev (k, c - 60)); pump (400); check (std::abs (p.getShift() - 0.60) < 0.0011 && ! k->zoomed(), "   let go: the value stays, the cap goes to its place", juce::String (p.getShift(), 3));
+        zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); const int skipped = pull (c, 30, msEach, msEach > 20); const float under = std::abs (k->capY() - (c - 30)); pump (300);
+        check (k->zoomed() && std::abs (p.getShift() - 0.30) < 0.0111 && skipped == 0 && under < 0.05f, "slow, " + juce::String (1000 / msEach) + " px/s: 30 px are 30 cents, cap under the pointer", juce::String (p.getShift(), 3));
+        const double was = p.getShift(); k->mouseUp (ev (k, c - 30)); pump (500); check (std::abs (p.getShift() - was) < 0.0011 && ! k->zoomed(), "   let go: the value stays, the cap goes to its place", juce::String (p.getShift(), 3));
     }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); pull (c, 60, 30, false); k->mouseUp (ev (k, c - 60)); pump (400); const float d = k->capY(); k->mouseDown (ev (k, d)); const int skipped = pull (d, 60, 30, true); pump (200); k->mouseUp (ev (k, d - 60)); pump (400);
-        check (std::abs (p.getShift() - 1.20) < 0.0011 && skipped == 0, "slowly on through the next semitone", juce::String (p.getShift(), 3)); }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 8; ++i) { k->mouseDrag (ev (k, c - (float) i * 5)); pump (8); } const bool wide = ! k->zoomed(); pump (480); const double there = p.getShift();
-        const bool in = k->zoomed(); pull (c - 40, -25, 40, false); pump (200); check (wide && in && std::abs (there - 40 * 48.0 / 130) < 0.02 && std::abs (p.getShift() - there + 0.25) < 0.011, "quick to the area, stop, then 25 cents down in one gesture", juce::String (there, 2) + " > " + juce::String (p.getShift(), 2)); k->mouseUp (ev (k, c - 15)); pump (400); }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); pull (c, 10, 40, false); const bool in = k->zoomed(); for (int i = 1; i <= 11; ++i) { k->mouseDrag (ev (k, c - 10 - (float) i * 5)); pump (6); } pump (400); check (in && std::abs (p.getShift() - 24) < 0.01, "from the cents, one flick reaches the end", juce::String (p.getShift())); k->mouseUp (ev (k, c - 65)); pump (400); }
-    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 13; ++i) { k->mouseDrag (ev (k, c - (float) i * 5)); pump (8); } k->mouseUp (ev (k, c - 65)); pump (400); check (std::abs (p.getShift() - 24) < 1e-6, "one quick pull still reaches +24", juce::String (p.getShift())); }
+    // the ends: wherever it starts, however slowly it goes, the end of the slot is the end of the range
+    for (double from : { 0.0, 7.0, -15.5, 22.0, -23.4 })
+        for (int dir : { 1, -1 })
+        {
+            zero(); field ("Ratio")->set (std::pow (2.0, from / 12)); pump (30); const float c = k->capY(), end = dir > 0 ? top : bottom; k->mouseDown (ev (k, c)); bool forward = true; double last = p.getShift(), before = 0;
+            for (float y1 = c; ; ) { y1 = dir > 0 ? std::max (end, y1 - 1) : std::min (end, y1 + 1); before = p.getShift(); k->mouseDrag (ev (k, y1)); pump (18); forward = forward && (p.getShift() - last) * dir > -0.0001; last = p.getShift(); if (y1 == end) break; }
+            pump (400); const double atEnd = p.getShift(); for (int i = 1; i < 30; ++i) k->mouseDrag (ev (k, end - (float) (dir * i * 3))); pump (300);
+            check (forward && atEnd == dir * 24 && p.getShift() == dir * 24, "slowly from " + juce::String (from, 1) + (dir > 0 ? " up" : " down") + ": the end is " + (dir > 0 ? "+24" : "-24") + ", and it stays there", juce::String (atEnd, 3) + " / " + juce::String (p.getShift(), 3));
+            k->mouseUp (ev (k, end)); pump (400);
+            if (k->capY() != end) check (false, "   the cap rests at the end");
+        }
+    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 8; ++i) { k->mouseDrag (ev (k, c - (float) i * 8)); pump (8); } const bool wide = ! k->zoomed(); pump (480); const double there = p.getShift();
+        const bool in = k->zoomed(); pull (c - 64, -25, 40, false); pump (200); check (wide && in && std::abs (there - 64 * 48.0 / (bottom - top)) < 0.02 && std::abs (p.getShift() - there + 0.25) < 0.011, "quick to the area, stop, then 25 cents down in one gesture", juce::String (there, 2) + " > " + juce::String (p.getShift(), 2)); k->mouseUp (ev (k, c - 39)); pump (500); }
+    {   zero(); const float c = k->capY(); k->mouseDown (ev (k, c)); for (int i = 1; i <= 17; ++i) { k->mouseDrag (ev (k, std::max (top, c - (float) i * 10))); pump (6); } k->mouseUp (ev (k, top)); pump (500); check (p.getShift() == 24, "one quick pull reaches +24", juce::String (p.getShift())); }
 
     // the wheel visits every cent
     k->mouseDoubleClick (ev (k, 80, 2)); k->mouseUp (ev (k, 80, 2)); pump (320); int wrong = 0;

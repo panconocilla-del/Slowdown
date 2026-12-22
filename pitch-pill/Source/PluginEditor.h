@@ -40,6 +40,7 @@ private:
     void glideTo (double st);
     float yFor (double st) const;
     double stFor (float y) const;
+    double zoomedValue() const;
     double goal = 0, rest = 0, shown = 0, lastMs = 0;
     float grab = 0;                                  // where on the cap it was taken
     float lastY = 0;

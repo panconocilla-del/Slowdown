@@ -9,7 +9,7 @@ int main()
     auto ms = [] (std::function<void()> f, int n) { const double t = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < n; ++i) f(); return (juce::Time::getMillisecondCounterHiRes() - t) / n; };
     for (float scale : { 1.0f, 1.5f, 2.0f })
     {
-        juce::Image img (juce::Image::RGB, (int) (820 * scale), (int) (420 * scale), true, juce::SoftwareImageType());
+        juce::Image img (juce::Image::RGB, (int) (820 * scale), (int) (470 * scale), true, juce::SoftwareImageType());
         auto draw = [&] (juce::Component& c) { juce::Graphics g (img); g.addTransform (juce::AffineTransform::scale (scale)); c.paintEntireComponent (g, true); };
         draw (*ed);
         std::printf ("scale %.1f: whole window %6.1f ms", scale, ms ([&] { draw (*ed); }, 10));

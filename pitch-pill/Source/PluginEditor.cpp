@@ -173,6 +173,19 @@ double Knob::stFor (float y) const
     const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
     return juce::jlimit (-24.0, 24.0, (y1 - y) / (y1 - y0) * 48.0 - 24.0);
 }
+// Zoomed: about one cent a pixel around the place it was taken, then gathering pace, so that
+// the end of the slot is always exactly +24 or -24 and nothing is left to move beyond it
+double Knob::zoomedValue() const
+{
+    const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom, at = juce::jlimit (y0, y1, place);
+    const bool up = at < anchorY;
+    const double whole = up ? anchorY - y0 : y1 - anchorY, left = up ? 24.0 - anchorSt : anchorSt + 24.0;
+    const double d = std::abs (anchorY - at);
+    if (d <= 0.0) return anchorSt;
+    if (whole - d < 0.01) return up ? 24.0 : -24.0;
+    const double v = std::min (left, 0.01 * d + std::max (0.0, left - 0.01 * whole) * std::pow (d / whole, 5.0));
+    return anchorSt + (up ? v : -v);
+}
 float Knob::capY() const
 {
     if (held && zoom) return juce::jlimit (kTravelTop, (float) getHeight() - kTravelBottom, place);
@@ -206,7 +219,7 @@ void Knob::timerCallback()
     {
         const bool fromStart = ! decided && firstMove != 0;
         enterZoom();
-        if (fromStart) anchorY = pressY;
+        if (fromStart) { anchorY = pressY; glideTo (zoomedValue()); }
         decided = true;
     }
     if (relax != 0) { relax *= (float) std::exp (-juce::jlimit (1.0, 100.0, step) / 45.0); if (std::abs (relax) < 0.3f) relax = 0; }
@@ -272,7 +285,7 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
         // a clear flick while zoomed (40 pixels within 120 ms) goes back to the whole range
         if (ms - flickMs > 120.0) { flickMs = ms; flickY = place; }
         if (zoom && ! e.mods.isShiftDown() && std::abs (place - flickY) >= 40.0f) { zoom = false; windowY = place; windowMs = ms; }
-        glideTo (zoom ? anchorSt + (double) (anchorY - place) * 0.01 : stFor (place));
+        glideTo (zoom ? zoomedValue() : stFor (place));
         repaint();
         return;
     }
@@ -286,7 +299,7 @@ void Knob::mouseUp (const juce::MouseEvent& e)
     if (fine.get)
     {
         const float y = capY();
-        if (! zoom && held && firstMove != 0 && ! decided) glideTo (goal + (double) (pressY - place) * 0.01);   // a tiny nudge
+        if (! zoom && held && firstMove != 0 && ! decided) { enterZoom(); anchorY = pressY; glideTo (zoomedValue()); }   // a tiny nudge
         held = false;
         if (zoom) { relax = 0; relax = y - capY(); zoom = false; if (! isTimerRunning()) glideTo (goal); }
         else if (std::abs (rest - fine.get()) < 0.0005) settle();
@@ -552,7 +565,7 @@ void SlideSwitch::paint (juce::Graphics& g)
     // names on a strip of tape; the one in use is circled with the marker
     const auto strip = b.withTrimmedTop (3).withTrimmedBottom (1);
     tape (g, strip, {}, 10.0f, 40 + (int) positions.size());
-    g.setFont (Fonts::marker (positions.size() > 3 ? 14.5f : 16.5f));
+    g.setFont (Fonts::marker (positions.size() > 3 ? 18.0f : 16.5f));
     for (int i = 0; i < (int) positions.size(); ++i)
     {
         const auto cell = strip.withWidth (strip.getWidth() / n).translated (strip.getWidth() / n * (float) i, 0);
@@ -722,7 +735,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     addAndMakeVisible (modeSwitch);
     addAndMakeVisible (interval);
     for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
-    setSize (820, 420);
+    setSize (820, 470);
     setOpaque (true);
     startTimerHz (60);
 }
@@ -731,23 +744,24 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
-    semis.setBounds (500, 48, 174, 166);
-    semisValue = { 537, 216, 100, 32 };
-    semisLabel = { 522, 251, 130, 25 };
-    formant.setBounds (696, 46, 92, 92);
-    formantLabel = { 688, 137, 108, 23 };
-    formantValue = { 706, 163, 72, 22 };
-    keepSwitch.setBounds (692, 192, 100, 56);
-    keepLabel = { 684, 251, 116, 23 };
-    cents.setBounds (494, 283, 86, 86);
-    centsLabel = { 494, 367, 86, 23 };
-    centsValue = { 501, 392, 72, 20 };
-    mix.setBounds (588, 283, 86, 86);
-    mixLabel = { 598, 367, 66, 23 };
-    mixValue = { 595, 392, 72, 20 };
-    modeSwitch.setBounds (678, 292, 132, 66);
-    modeLabel = { 706, 367, 76, 23 };
-    noteStrip = { 40, 358, 424, 36 };
+    // the fader takes the whole height: the longer it is, the finer every pixel
+    semis.setBounds (490, 48, 160, 350);
+    semisValue = { 520, 402, 100, 32 };
+    semisLabel = { 505, 436, 130, 25 };
+    formant.setBounds (690, 48, 96, 96);
+    formantLabel = { 684, 145, 108, 23 };
+    formantValue = { 702, 171, 72, 22 };
+    keepSwitch.setBounds (688, 206, 100, 56);
+    keepLabel = { 680, 265, 116, 23 };
+    cents.setBounds (654, 304, 74, 74);
+    centsLabel = { 653, 382, 76, 23 };
+    centsValue = { 657, 408, 68, 20 };
+    mix.setBounds (732, 304, 74, 74);
+    mixLabel = { 739, 382, 60, 23 };
+    mixValue = { 735, 408, 68, 20 };
+    modeSwitch.setBounds (34, 354, 196, 66);
+    modeLabel = { 94, 426, 76, 23 };
+    noteStrip = { 244, 374, 228, 38 };
     // over the LCD text (3 screen pixels per LCD pixel, picture starts at 36, 69)
     interval.setBounds (44, 218, 246, 28);
     sourceField.setBounds (44, 252, 80, 28);
@@ -924,7 +938,7 @@ void PitchPillEditor::paintBackground (juce::Graphics& g)
 
     // a longer strip under the screen: what the chosen mode is for
     static const char* const notes[] = { "FAST:  voice, bass, leads", "HQ:  chords, full mixes", "LIVE:  sing or play through it", "DRUM:  beats, percussion" };
-    tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 22.5f, 77);
+    tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 21.0f, 77);
 }
 
 void PitchPillEditor::paint (juce::Graphics& g)
