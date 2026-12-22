@@ -102,6 +102,8 @@ private:
     IntervalField interval;
     ValueField sourceField, destField, ratioField, semisField, centsField, formantField, mixField;
     juce::Rectangle<int> screenArea, semisLabel, centsLabel, formantLabel, mixLabel, modeLabel, keepLabel;
+    juce::Rectangle<int> semisValue, centsValue, formantValue, mixValue, noteStrip;
+    int shownMode = 0;
     juce::Image plateImg;
     juce::String semisText, centsText, formantText, mixText;
     juce::TooltipWindow tips { this, 600 };

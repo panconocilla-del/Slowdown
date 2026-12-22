@@ -1,4 +1,5 @@
 #include "PillScreen.h"
+#include "Fonts.h"
 #include <cmath>
 
 // 80s reflective LCD: 4 shades from dark to background
@@ -310,11 +311,10 @@ void PillScreen::paint (juce::Graphics& g)
     // readouts under the blister, in LCD segments' ink
     const double ratio = std::pow (2.0, shift / 12.0);
     const double dst = src * ratio;
-    const auto mono = juce::Font::getDefaultMonospacedFontName();
     g.setColour (kPal[0]);
-    g.setFont (juce::FontOptions (mono, S * 7.0f, juce::Font::bold));
+    g.setFont (Fonts::mono (S * 7.0f));
     g.drawText (intervalName (semis).toUpperCase(), area.getX() + S * 4, area.getY() + S * 50, area.getWidth() - S * 20, S * 9, juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (mono, S * 5.6f, juce::Font::bold));
+    g.setFont (Fonts::mono (S * 5.6f));
     auto hz = [] (double v) { return juce::String (v, v < 1000 ? 1 : 0); };
     const float y2 = area.getY() + S * 62;
     g.drawText (hz (src), area.getX() + S * 4, y2, S * 25, S * 8, juce::Justification::centredLeft);

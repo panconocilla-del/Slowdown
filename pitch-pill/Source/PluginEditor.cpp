@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "Fonts.h"
 #include <cmath>
 
 namespace
@@ -20,18 +21,53 @@ namespace
     void wornText (juce::Graphics& g, const juce::String& t, juce::Rectangle<int> r, juce::Justification j,
                    float size, juce::Colour ground, int seed)
     {
-        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::bold));
+        g.setFont (Fonts::mono (size));
         g.setColour (juce::Colours::white.withAlpha (0.25f));
         g.drawText (t, r.translated (0, 1), j);
         g.setColour (ink.withAlpha (0.88f));
         g.drawText (t, r, j);
         juce::Random rng (seed);
         g.setColour (ground.withAlpha (0.8f));
-        for (int i = 0; i < r.getWidth() * r.getHeight() / 45; ++i)
+        for (int i = 0; i < r.getWidth() * r.getHeight() / 260; ++i)
         {
             const float s = 0.6f + rng.nextFloat() * 1.5f;
             g.fillEllipse ((float) r.getX() + rng.nextFloat() * (float) r.getWidth(), (float) r.getY() + rng.nextFloat() * (float) r.getHeight(), s, s * (0.5f + rng.nextFloat()));
         }
+    }
+
+    // Console tape: a torn strip of masking tape, labelled with a marker like the channels of a mixer
+    void tape (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, float size, int seed, juce::Justification j = juce::Justification::centred)
+    {
+        juce::Random rng (seed);
+        juce::Graphics::ScopedSaveState st (g);
+        g.addTransform (juce::AffineTransform::rotation ((rng.nextFloat() - 0.5f) * 0.035f, r.getCentreX(), r.getCentreY()));
+        juce::Path p;
+        const int teeth = juce::jmax (4, (int) (r.getHeight() / 3.0f));
+        p.startNewSubPath (r.getX() + 2, r.getY());
+        p.lineTo (r.getRight() - 2, r.getY());
+        for (int i = 1; i <= teeth; ++i) p.lineTo (r.getRight() - (i % 2 ? 0.0f : 2.6f) - rng.nextFloat(), r.getY() + r.getHeight() * (float) i / (float) teeth);
+        p.lineTo (r.getX() + 2, r.getBottom());
+        for (int i = teeth - 1; i >= 1; --i) p.lineTo (r.getX() + (i % 2 ? 0.0f : 2.6f) + rng.nextFloat(), r.getY() + r.getHeight() * (float) i / (float) teeth);
+        p.closeSubPath();
+        for (int i = 3; i > 0; --i)
+        {
+            g.setColour (juce::Colour (0xff3a1626).withAlpha (0.09f));
+            g.strokePath (p, juce::PathStrokeType ((float) i * 1.6f), juce::AffineTransform::translation (0.6f, 1.6f));
+        }
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffaf5e2), 0, r.getY(), juce::Colour (0xffe9dfc0), 0, r.getBottom(), false));
+        g.fillPath (p);
+        g.saveState();
+        g.reduceClipRegion (p);
+        for (int i = 0; i < (int) r.getWidth() / 5; ++i)      // the paper's fine creases, kept faint so they never touch the letters
+        {
+            const float x = r.getX() + rng.nextFloat() * r.getWidth();
+            g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colour (0xffb5a677)).withAlpha (0.16f));
+            g.drawLine (x, r.getY(), x + (rng.nextFloat() - 0.5f) * 3, r.getBottom(), 0.8f);
+        }
+        g.restoreState();
+        g.setColour (juce::Colour (0xff17131c));
+        g.setFont (Fonts::marker (size));
+        g.drawFittedText (text, r.reduced (5, 0).toNearestInt(), j, 1, 0.75f);
     }
 
     void screw (juce::Graphics& g, juce::Point<float> c, float r, float a)
@@ -59,7 +95,7 @@ namespace
         g.setGradientFill (vg);
         g.fillRoundedRectangle (v, 6.0f);
         g.setColour (valueInk);
-        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::bold));
+        g.setFont (Fonts::mono (size));
         g.drawText (text, v, juce::Justification::centred);
     }
 }
@@ -214,7 +250,7 @@ bool SlideSwitch::keyPressed (const juce::KeyPress& k)
 void SlideSwitch::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (2);
-    auto slot = b.removeFromTop (b.getHeight() * 0.58f).reduced (4, 2);
+    auto slot = b.removeFromTop (b.getHeight() * 0.5f).reduced (4, 2);
     const float n = (float) positions.size();
     g.setColour (juce::Colours::white.withAlpha (0.35f));
     g.drawRoundedRectangle (slot.translated (0, 1.2f), 6.0f, 1.2f);
@@ -227,11 +263,16 @@ void SlideSwitch::paint (juce::Graphics& g)
     g.fillRoundedRectangle (thumb, 4.0f);
     g.setColour (juce::Colour (0xffb5ab9a));
     for (int i = -1; i <= 1; ++i) g.drawVerticalLine ((int) (thumb.getCentreX() + (float) i * 3), thumb.getY() + 4, thumb.getBottom() - 4);
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), positions.size() > 3 ? 11.0f : 12.0f, juce::Font::bold));
+    // names on a strip of tape; the one in use is circled with the marker
+    const auto strip = b.withTrimmedTop (3).withTrimmedBottom (1);
+    tape (g, strip, {}, 10.0f, 40 + (int) positions.size());
+    g.setFont (Fonts::marker (positions.size() > 3 ? 16.5f : 20.0f));
     for (int i = 0; i < (int) positions.size(); ++i)
     {
-        g.setColour (ink.withAlpha (i == current ? 1.0f : 0.6f));
-        g.drawText (positions[(size_t) i].label, b.withWidth (b.getWidth() / n).translated (b.getWidth() / n * (float) i, 0), juce::Justification::centred, false);
+        const auto cell = strip.withWidth (strip.getWidth() / n).translated (strip.getWidth() / n * (float) i, 0);
+        g.setColour (juce::Colour (0xff17131c).withAlpha (i == current ? 1.0f : 0.78f));
+        g.drawFittedText (positions[(size_t) i].label, cell.reduced (positions.size() > 3 ? 2.0f : 0.0f, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        if (i == current) { g.setColour (juce::Colour (0xffd0342c)); g.fillRoundedRectangle (cell.getX() + 4, cell.getBottom() - 4.0f, cell.getWidth() - 8, 2.2f, 1.1f); }
     }
     if (hasKeyboardFocus (false)) { g.setColour (ink); g.drawRoundedRectangle (slot.expanded (3), 8.0f, 2.0f); }
 }
@@ -270,7 +311,7 @@ void ValueField::type()
 {
     editor = std::make_unique<juce::TextEditor>();
     auto& ed = *editor;
-    ed.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 16.0f, juce::Font::bold));
+    ed.setFont (Fonts::mono (16.0f));
     ed.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xffb2d987));
     ed.setColour (juce::TextEditor::textColourId, juce::Colour (0xff16301a));
     ed.setColour (juce::TextEditor::highlightColourId, juce::Colour (0xff85b56a));
@@ -381,7 +422,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     addAndMakeVisible (modeSwitch);
     addAndMakeVisible (interval);
     for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
-    setSize (820, 380);
+    setSize (820, 420);
     startTimerHz (30);
 }
 
@@ -389,27 +430,32 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
-    semis.setBounds (500, 48, 174, 174);
-    semisLabel = { 500, 224, 174, 40 };
-    formant.setBounds (694, 50, 96, 96);
-    formantLabel = { 678, 144, 128, 18 };
-    keepSwitch.setBounds (696, 174, 92, 52);
-    keepLabel = { 678, 226, 128, 18 };
-    cents.setBounds (496, 266, 88, 88);
-    centsLabel = { 486, 350, 108, 18 };
-    mix.setBounds (590, 266, 88, 88);
-    mixLabel = { 580, 350, 108, 18 };
-    modeSwitch.setBounds (684, 282, 118, 56);
-    modeLabel = { 684, 350, 118, 18 };
+    semis.setBounds (500, 46, 174, 174);
+    semisValue = { 537, 216, 100, 32 };
+    semisLabel = { 522, 251, 130, 25 };
+    formant.setBounds (696, 46, 92, 92);
+    formantLabel = { 688, 137, 108, 23 };
+    formantValue = { 706, 163, 72, 22 };
+    keepSwitch.setBounds (692, 192, 100, 56);
+    keepLabel = { 684, 251, 116, 23 };
+    cents.setBounds (494, 283, 86, 86);
+    centsLabel = { 494, 367, 86, 23 };
+    centsValue = { 501, 392, 72, 20 };
+    mix.setBounds (588, 283, 86, 86);
+    mixLabel = { 598, 367, 66, 23 };
+    mixValue = { 595, 392, 72, 20 };
+    modeSwitch.setBounds (678, 292, 132, 66);
+    modeLabel = { 706, 367, 76, 23 };
+    noteStrip = { 40, 358, 424, 36 };
     // over the LCD text (3 screen pixels per LCD pixel, picture starts at 36, 69)
     interval.setBounds (44, 218, 246, 28);
     sourceField.setBounds (44, 252, 80, 28);
     destField.setBounds (143, 252, 84, 28);
     ratioField.setBounds (44, 285, 130, 28);
-    semisField.setBounds (semisLabel.withSizeKeepingCentre (96, 32).translated (0, -6));
-    centsField.setBounds (centsLabel);
-    formantField.setBounds (formantLabel);
-    mixField.setBounds (mixLabel);
+    semisField.setBounds (semisValue);
+    centsField.setBounds (centsValue);
+    formantField.setBounds (formantValue);
+    mixField.setBounds (mixValue);
     buildPlate();
 }
 
@@ -523,9 +569,10 @@ void PitchPillEditor::timerCallback()
     const bool wholeCents = std::abs (ct - std::round (ct)) < 0.05f;
     const auto s1 = (st > 0 ? "+" : "") + juce::String (st);
     const auto s2 = (ct > 0.04f ? "+" : "") + (wholeCents ? juce::String (juce::roundToInt (ct)) : juce::String (ct, 1));
-    if (s1 != semisText || s2 != centsText || s3 != formantText || s4 != mixText)
+    if (s1 != semisText || s2 != centsText || s3 != formantText || s4 != mixText || shownMode != (int) param ("mode"))
     {
         semisText = s1; centsText = s2; formantText = s3; mixText = s4;
+        shownMode = (int) param ("mode");
         repaint();
     }
     else repaint (getLocalBounds().removeFromTop (46));
@@ -537,8 +584,8 @@ void PitchPillEditor::paint (juce::Graphics& g)
     if (plateImg.isValid()) g.drawImageAt (plateImg, 0, 0);
     const auto ground = pinkTop.interpolatedWith (faded, 0.3f);
 
-    wornText (g, "PITCH PILL", { 28, 14, 160, 22 }, juce::Justification::centredLeft, 17.0f, ground, 3);
-    wornText (g, "PITCH SHIFTER", { getWidth() - 200, 16, 140, 20 }, juce::Justification::centredRight, 12.0f, ground, 9);
+    wornText (g, "PITCH PILL", { 28, 12, 160, 24 }, juce::Justification::centredLeft, 20.0f, ground, 3);
+    wornText (g, "PITCH SHIFTER", { getWidth() - 200, 16, 140, 20 }, juce::Justification::centredRight, 14.0f, ground, 9);
 
     const bool on = std::abs (proc.getShift()) > 0.001 || std::abs (proc.apvts.getRawParameterValue ("formant")->load()) > 0.04f;
     const juce::Rectangle<float> led ((float) getWidth() - 44, 20, 12, 12);
@@ -557,12 +604,19 @@ void PitchPillEditor::paint (juce::Graphics& g)
     g.setOpacity (1.0f);
     g.drawImage (sticker, juce::Rectangle<float> (330.0f, 8.0f, 135.0f, 45.0f));
 
-    // labels and readouts
-    valueWindow (g, semisLabel.withSizeKeepingCentre (96, 32).translated (0, -6).toFloat(), semisText, 22.0f);
-    wornText (g, "SEMITONES", semisLabel.withTrimmedTop (28), juce::Justification::centred, 12.0f, ground, 21);
-    wornText (g, "CENTS " + centsText, centsLabel, juce::Justification::centred, 11.0f, ground, 27);
-    wornText (g, "MODE", modeLabel, juce::Justification::centred, 11.0f, ground, 33);
-    wornText (g, "FORMANT " + formantText, formantLabel, juce::Justification::centred, 11.0f, ground, 39);
-    wornText (g, "MIX " + mixText, mixLabel, juce::Justification::centred, 11.0f, ground, 45);
-    wornText (g, "KEEP VOICE", keepLabel, juce::Justification::centred, 11.0f, ground, 51);
+    // values in their windows, names on console tape
+    valueWindow (g, semisValue.toFloat(), semisText, 23.0f);
+    valueWindow (g, formantValue.toFloat(), formantText, 15.5f);
+    valueWindow (g, centsValue.toFloat(), centsText, 15.5f);
+    valueWindow (g, mixValue.toFloat(), mixText, 15.5f);
+    tape (g, semisLabel.toFloat(), "SEMITONES", 24.0f, 21);
+    tape (g, formantLabel.toFloat(), "FORMANT", 22.0f, 39);
+    tape (g, keepLabel.toFloat(), "KEEP VOICE", 21.0f, 51);
+    tape (g, centsLabel.toFloat(), "CENTS", 22.0f, 27);
+    tape (g, mixLabel.toFloat(), "MIX", 22.0f, 45);
+    tape (g, modeLabel.toFloat(), "MODE", 22.0f, 33);
+
+    // a longer strip under the screen: what the chosen mode is for
+    static const char* const notes[] = { "FAST:  voice, bass, leads", "HQ:  chords, full mixes", "LIVE:  sing or play through it", "DRUM:  beats, percussion" };
+    tape (g, noteStrip.toFloat(), notes[juce::jlimit (0, 3, shownMode)], 27.0f, 77);
 }
