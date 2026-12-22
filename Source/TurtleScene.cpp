@@ -14,9 +14,17 @@ TurtleScene::TurtleScene()
 
 }
 
+// Ground speed in LCD pixels per second. One smooth curve, no steps between moods: it stands
+// still at 0.50x, walks at 1x and goes four times as fast at 1.50x, so every nudge of the knob shows.
+static float groundSpeed (float s)
+{
+    const float k = std::max (0.0f, (s - 0.5f) * 2.0f);
+    return 22.0f * k * k;
+}
+
 TurtleScene::Mood TurtleScene::moodOf (float s)
 {
-    if (s < 0.62f) return sleep;
+    if (s < 0.53f) return sleep;
     if (s < 0.85f) return chill;
     if (s < 1.08f) return walk;
     if (s < 1.30f) return run;
@@ -127,7 +135,7 @@ void TurtleScene::headAsleep (int hx, int base)
     }
 }
 
-void TurtleScene::legs (int cx, int base, bool isTurbo, bool isSleep)
+void TurtleScene::legs (int cx, int base, bool isSleep)
 {
     if (isSleep)
     {
@@ -138,8 +146,8 @@ void TurtleScene::legs (int cx, int base, bool isTurbo, bool isSleep)
     for (int i = 0; i < 4; ++i)
     {
         const float p = phase + ((i % 2) ? juce::MathConstants<float>::pi : 0.0f);
-        const int sw = (int) std::lround (std::sin (p) * (isTurbo ? 2.5f : 1.5f));
-        const int lift = std::max (0, (int) std::lround (std::cos (p) * (isTurbo ? 2.0f : 1.0f)));
+        const int sw = (int) std::lround (std::sin (p) * juce::jlimit (1.0f, 2.6f, 1.6f + (speed - 1.0f) * 2.0f));
+        const int lift = std::max (0, (int) std::lround (std::cos (p) * juce::jlimit (1.0f, 2.0f, 1.0f + (speed - 1.0f) * 2.0f)));
         const int top = base + 2, hgt = GY - top - lift;
         const int x = cx + spots[i] + sw;
         px ((float) x, (float) top, 4, hgt, 0); px ((float) (x + 1), (float) top, 2, hgt - 1, 1); px ((float) (x + 1), (float) top, 1, hgt - 1, 2);
@@ -150,11 +158,11 @@ void TurtleScene::legs (int cx, int base, bool isTurbo, bool isSleep)
 void TurtleScene::fire (int cx, int base, float power)
 {
     const int x0 = cx - 15, y0 = base - 4;
-    const int L = (int) std::lround (16 + power * 14 + std::sin (t * 37) * 3 + std::sin (t * 23) * 2);
+    const int L = (int) std::lround (3 + power * 27 + (std::sin (t * 37) * 3 + std::sin (t * 23) * 2) * power);
     for (int i = 0; i < L; ++i)
     {
         const float f = (float) i / (float) L;
-        const int w = std::max (0, (int) std::lround (7.5f * std::pow (1 - f, 0.55f) * (0.85f + 0.15f * std::sin (t * 29 + (float) i * 1.3f)) + std::sin (t * 41 + (float) i * 0.9f) * 1.1f));
+        const int w = std::max (0, (int) std::lround ((2.5f + 5.0f * power) * std::pow (1 - f, 0.55f) * (0.85f + 0.15f * std::sin (t * 29 + (float) i * 1.3f)) + std::sin (t * 41 + (float) i * 0.9f) * 1.1f));
         const int yc = y0 + (int) std::lround (std::sin (t * 19 + (float) i * 0.45f) * f * 2);
         for (int y = -w; y <= w; ++y)
         {
@@ -163,7 +171,7 @@ void TurtleScene::fire (int cx, int base, float power)
             px ((float) (x0 - i), (float) (yc + y), 1, 1, c);
         }
     }
-    for (int s = 0; s < 7; ++s)
+    for (int s = 0; s < (int) std::lround (power * 7); ++s)
     {
         const float ph = fmodPos (t * 3.1f + (float) s * 0.37f, 1.0f);
         const int sx = x0 - L + 3 - (int) std::lround (ph * 20), sy = y0 + (int) std::lround (std::sin ((float) s * 12.9f + t * 6) * 5 * ph);
@@ -196,8 +204,8 @@ int TurtleScene::drawTurtle (int cx, int m)
     if (isSleep) bob = std::sin (t * 2.2f) > 0.7f ? 1 : 0;
     else if (m != chill) bob = (int) std::lround (std::abs (std::sin (phase)));
     const int base = isSleep ? GY - 3 + bob : GY - 7 - bob;
-    if (isTurbo) fire (cx, base, 1.0f);
-    legs (cx, base, isTurbo, isSleep);
+    if (boost > 0.02f) fire (cx, base, boost);
+    legs (cx, base, isSleep);
     px ((float) (cx - 16), (float) (base - 1), 3, 2, 0); px ((float) (cx - 17), (float) base, 1, 1, 0); px ((float) (cx - 15), (float) (base - 1), 1, 1, 2);
     shell (cx, base);
     if (isSleep) { headX = cx + 13; headAsleep (headX, GY - 1); }
@@ -216,9 +224,10 @@ void TurtleScene::step (float dt)
     const float s = speed;
     const auto m = moodOf (s);
     mood = m;
-    const float v = (m == sleep) ? 0.0f : 20.0f * s * s * s * (m == turbo ? 1.4f : 1.0f);
+    const float v = (m == sleep) ? 0.0f : groundSpeed (s);
     scroll += v * dt;
-    phase += dt * ((m == sleep) ? 0.0f : 5.0f * s * s * (m == turbo ? 1.6f : 1.0f));
+    phase += v * dt * 0.27f;   // the legs step with the ground, so the feet never skate
+    boost = juce::jlimit (0.0f, 1.0f, (s - 1.15f) / 0.35f);
     noise.step (dt, H);
     if (blink > 0) blink -= dt;
     else if (rng.nextFloat() < dt * 0.35f) blink = 0.12f;
@@ -246,8 +255,8 @@ void TurtleScene::step (float dt)
         const int n = (int) std::lround ((s - 1.05f) * 26);
         for (int i = 0; i < n; ++i)
         {
-            const float y = (float) (6 + (i * 37) % 38), len = 6 + (s - 1) * 30;
-            const float x = (float) W - fmodPos (scroll * 2.2f + (float) i * 53, (float) W + len);
+            const float y = (float) (6 + (i * 37) % 38), len = 6 + (s - 1) * 30, wrap = (float) W + 24;
+            const float x = (float) W - fmodPos (scroll * 2.2f + (float) i * 53, wrap);
             px (x, y, (int) len, 1, (i % 3) ? 2 : 1);
         }
     }
@@ -262,19 +271,18 @@ void TurtleScene::step (float dt)
     }
 
     // turtle (+ flames)
-    int cx = 50;
-    if (m == run) cx = 54;
-    if (m == turbo) cx = 62 + (int) std::lround (std::sin (t * 40));
-    const int shake = (m == turbo) ? (int) std::lround (std::sin (t * 55)) : 0;
+    const float tremble = std::max (0.0f, boost - 0.4f) * 1.7f;
+    const int cx = (int) std::lround (44 + (s - 0.5f) * 20 + std::sin (t * 40) * tremble);
+    const int shake = (int) std::lround (std::sin (t * 55) * tremble);
     // draw turtle with vertical shake by temporarily offsetting GY-based drawing
     yOff = shake;
     const int base = drawTurtle (cx, m);
     yOff = 0;
 
     // particles
-    if ((m == run || m == turbo) && rng.nextFloat() < dt * (m == turbo ? 30.0f : 10.0f))
+    if (s > 1.05f && rng.nextFloat() < dt * (s - 1.05f) * 70.0f)
         parts.push_back ({ 0, (float) (cx - 9), (float) (GY - 2), -v * 0.6f - 10, -6, 0.5f });
-    if (s > 1.2f && rng.nextFloat() < dt * (m == turbo ? 6.0f : 2.0f))
+    if (s > 1.2f && rng.nextFloat() < dt * (s - 1.1f) * 16.0f)
         parts.push_back ({ 1, (float) (headX + 2), (float) (base - 12), -25, -18, 0.7f });
     if (m == sleep)
     {

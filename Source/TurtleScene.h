@@ -29,7 +29,7 @@ private:
     void blob (int x0, int y0, int w, int hgt, int fill);
     void headAwake (int hx, int hy, int mood, bool blinking, bool isTurbo);
     void headAsleep (int hx, int base);
-    void legs (int cx, int base, bool isTurbo, bool isSleep);
+    void legs (int cx, int base, bool isSleep);
     void fire (int cx, int base, float power);
     void glyph (int x, int y, int size);
     int headX = 0, yOff = 0;
@@ -41,7 +41,7 @@ private:
 
     std::array<uint8_t, W * H> pix {};
     LcdPanel panel;
-    float speed = 1.0f, scroll = 0, phase = 0, t = 0, blink = 0;
+    float speed = 1.0f, scroll = 0, phase = 0, t = 0, blink = 0, boost = 0;
     double lastMs = 0;
     std::vector<Part> parts;
     juce::Random rng;
