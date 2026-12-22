@@ -40,6 +40,15 @@ int main()
         }
         std::printf ("1 cent steps: %s %s\n", trail.toRawUTF8(), even ? "OK" : "FAIL");
     }
+    {   // a picture of the zoomed scale
+        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
+        field ("Ratio").set (std::pow (2.0, 7.0 / 12)); const float y = k->capY();
+        auto ev = [&] (float yy) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 87.0f, yy }, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, k, k, juce::Time::getCurrentTime(), { 87.0f, y }, juce::Time::getCurrentTime(), 1, true); };
+        k->mouseDown (ev (y)); for (int i = 1; i <= 24; ++i) { k->mouseDrag (ev (y + (float) i)); juce::MessageManager::getInstance()->runDispatchLoopUntil (35); }
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f); juce::File f ("/tmp/zoom.png"); f.deleteFile(); { juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
+        k->mouseUp (ev (y + 24)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    }
     // interference: a short sequence with one burst in it
     for (int i = 0; i < 24; ++i)
     {

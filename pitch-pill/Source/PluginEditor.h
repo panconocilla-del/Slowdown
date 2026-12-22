@@ -18,7 +18,8 @@ public:
     float getValue() const { return value; }
 
     // Drawn as a vertical console fader over both parameters. While it is held, the cap stays
-    // under the pointer, always. Shift + drag and the wheel are for single cents.
+    // under the pointer, always. Quick moves cover the whole range. A slow start, a short
+    // stop or Shift zooms the scale in: one cent a pixel until it is let go.
     struct Fine
     {
         std::function<double()> get;                 // semitones, with cents
@@ -26,6 +27,7 @@ public:
         std::function<void (bool)> gesture;          // true = begins
     };
     void setFine (Fine f) { fine = std::move (f); }
+    bool zoomed() const { return zoom; }
     float capY() const;                              // centre of the cap, in this component
     void settle();                                   // finish a glide at once
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
@@ -41,7 +43,11 @@ private:
     double goal = 0, rest = 0, shown = 0, lastMs = 0;
     float grab = 0;                                  // where on the cap it was taken
     float lastY = 0;
-    bool held = false, open = false;
+    void enterZoom();
+    bool stoodStill (double ms);
+    bool held = false, open = false, zoom = false, decided = false;
+    double anchorSt = 0, firstMove = 0, windowMs = 0, flickMs = 0;
+    float anchorY = 0, place = 0, pressY = 0, windowY = 0, flickY = 0, relax = 0;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;

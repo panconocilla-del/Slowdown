@@ -173,14 +173,44 @@ double Knob::stFor (float y) const
     const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
     return juce::jlimit (-24.0, 24.0, (y1 - y) / (y1 - y0) * 48.0 - 24.0);
 }
-float Knob::capY() const { return yFor (open ? goal : fine.get()); }
+float Knob::capY() const
+{
+    if (held && zoom) return juce::jlimit (kTravelTop, (float) getHeight() - kTravelBottom, place);
+    if (held) return juce::jlimit (kTravelTop, (float) getHeight() - kTravelBottom, place);
+    return yFor (open ? goal : fine.get()) + relax;
+}
+
+// From here on one pixel is one cent, around the value and the place where it is now
+void Knob::enterZoom()
+{
+    zoom = true;
+    anchorSt = goal = std::round (goal * 100.0) / 100.0;
+    anchorY = place;
+    repaint();
+}
+
+// Less than 10 pixels in a quarter of a second
+bool Knob::stoodStill (double ms)
+{
+    if (std::abs (place - windowY) >= 10.0f) { windowY = place; windowMs = ms; }
+    return ms - windowMs > 250.0;
+}
 
 void Knob::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
-    shown += (rest - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, now - lastMs) / 22.0));
+    const double step = now - lastMs;
+    shown += (rest - shown) * (1.0 - std::exp (-juce::jlimit (1.0, 100.0, step) / 22.0));
     lastMs = now;
-    const bool there = std::abs (rest - shown) < 0.0008;
+    if (held && ! zoom && stoodStill (now))
+    {
+        const bool fromStart = ! decided && firstMove != 0;
+        enterZoom();
+        if (fromStart) anchorY = pressY;
+        decided = true;
+    }
+    if (relax != 0) { relax *= (float) std::exp (-juce::jlimit (1.0, 100.0, step) / 45.0); if (std::abs (relax) < 0.3f) relax = 0; }
+    const bool there = std::abs (rest - shown) < 0.0008 && relax == 0;
     if (there) shown = rest;
     fine.set (shown);
     repaint();
@@ -193,6 +223,8 @@ void Knob::settle()
     if (! open) return;
     if (fine.get() != rest) fine.set (rest);
     goal = rest;
+    relax = 0;
+    zoom = false;
     fine.gesture (false);
     open = false;
 }
@@ -201,11 +233,18 @@ void Knob::mouseDown (const juce::MouseEvent& e)
 {
     if (fine.get)
     {
-        lastY = e.position.y;
-        held = true;
+        relax = 0;
+        zoom = false;
         const float y = capY();
+        held = true;
         const bool onCap = std::abs (e.position.y - y) <= kCapH * 0.5f + 2.0f;
         grab = onCap ? e.position.y - y : 0.0f;          // taken by the cap: no jump. On the slot: it comes to the pointer
+        place = pressY = windowY = e.position.y - grab;
+        windowMs = juce::Time::getMillisecondCounterHiRes();
+        firstMove = 0;
+        decided = false;
+        flickMs = windowMs;
+        flickY = place;
         glideTo (onCap ? (open ? goal : fine.get()) : stFor (e.position.y));
         repaint();
         return;
@@ -219,13 +258,21 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     if (fine.get)
     {
         if (! held) return;                       // the tail of a double-click
-        if (e.mods.isShiftDown())
-        {   // one cent a pixel; the pointer moves on, so take the cap again from where it is
-            glideTo (goal + (double) (lastY - e.position.y) * 0.01);
-            grab = e.position.y - capY();
+        const double ms = juce::Time::getMillisecondCounterHiRes();
+        if (firstMove == 0) firstMove = ms;
+        place = e.position.y - grab;
+        if (! zoom && ! decided)
+        {   // 9 pixels within 90 ms is a quick hand; anything slower wants the cents
+            const bool quick = std::abs (place - pressY) >= 9.0f, late = ms - firstMove >= 90.0;
+            if (! quick && ! late && ! e.mods.isShiftDown()) { repaint(); return; }
+            decided = true;
+            if (! quick) { enterZoom(); anchorY = pressY; }         // the first pixels count too
         }
-        else glideTo (stFor (e.position.y - grab));
-        lastY = e.position.y;
+        if (! zoom && (e.mods.isShiftDown() || stoodStill (ms))) enterZoom();
+        // a clear flick while zoomed (40 pixels within 120 ms) goes back to the whole range
+        if (ms - flickMs > 120.0) { flickMs = ms; flickY = place; }
+        if (zoom && ! e.mods.isShiftDown() && std::abs (place - flickY) >= 40.0f) { zoom = false; windowY = place; windowMs = ms; }
+        glideTo (zoom ? anchorSt + (double) (anchorY - place) * 0.01 : stFor (place));
         repaint();
         return;
     }
@@ -236,12 +283,20 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 void Knob::mouseUp (const juce::MouseEvent& e)
 {
     juce::ignoreUnused (e);
-    if (fine.get) { held = false; if (std::abs (rest - fine.get()) < 0.0005) settle(); }
+    if (fine.get)
+    {
+        const float y = capY();
+        if (! zoom && held && firstMove != 0 && ! decided) glideTo (goal + (double) (pressY - place) * 0.01);   // a tiny nudge
+        held = false;
+        if (zoom) { relax = 0; relax = y - capY(); zoom = false; if (! isTimerRunning()) glideTo (goal); }
+        else if (std::abs (rest - fine.get()) < 0.0005) settle();
+        repaint();
+    }
     else attach.endGesture();
 }
 void Knob::mouseDoubleClick (const juce::MouseEvent&)
 {
-    if (fine.get) { held = false; glideTo (0); return; }
+    if (fine.get) { held = zoom = false; relax = 0; glideTo (0); return; }
     set (param.convertFrom0to1 (param.getDefaultValue()), false); }
 void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
@@ -348,6 +403,30 @@ void Knob::paintFader (juce::Graphics& g)
     g.setGradientFill (hole);
     g.fillRoundedRectangle (slot, 2.5f);
 
+    if (held && zoom)
+    {   // the same slot, now in cents: a mark every 5, numbers every 50
+        const juce::Colour red (0xffb01e2c);
+        const int now = juce::roundToInt (anchorSt * 100.0);
+        for (int c = now - 160; c <= now + 160; ++c)
+        {
+            const float y = anchorY - (float) (c - anchorSt * 100.0);
+            if (c % 5 != 0 || y < y0 - 8 || y > y1 + 8 || std::abs (c) > 2400) continue;
+            const bool semitone = c % 100 == 0, half = c % 50 == 0;
+            const float len = semitone ? 13.0f : half ? 11.0f : (c % 10 == 0 ? 8.0f : 5.0f);
+            g.setColour (red.withAlpha (half ? 1.0f : 0.75f));
+            g.fillRect (cx - 31 - len, y - (semitone ? 1.0f : 0.5f), len, semitone ? 2.0f : 1.0f);
+            g.fillRect (cx + 31, y - (semitone ? 1.0f : 0.5f), len, semitone ? 2.0f : 1.0f);
+            if (half)
+            {
+                g.setFont (Fonts::mono (11.5f));
+                g.drawText ((c > 0 ? "+" : "") + juce::String (c / 100.0, 2), juce::Rectangle<float> (cx + 45, y - 8, 46, 16), juce::Justification::centredLeft, false);
+            }
+        }
+        g.setFont (Fonts::marker (15.0f));
+        g.setColour (red);
+        g.drawText ("CENTS", juce::Rectangle<float> (0, y0 - 4, cx - 48, 18), juce::Justification::centredLeft, false);
+    }
+    else
     // printed scale: a mark every semitone, numbers at the octaves
     for (int st = -24; st <= 24; ++st)
     {
@@ -649,7 +728,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     semisField.decimals = 2;
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("Drag: the fader stays under the pointer. Shift + drag, or the wheel: cent by cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
+    semis.setTooltip ("Quick drag: the whole range. Slow drag, or stop a moment: zooms in, 1 cent a pixel. Wheel: 1 cent. Ctrl/Cmd + wheel: semitones. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
