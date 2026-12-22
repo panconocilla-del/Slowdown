@@ -26,6 +26,19 @@ int main()
     field ("Ratio").set (9); expect ("ratio 9 stops at 4", now(), 24, 0.001);
     field ("Cents value").set (-12.3); expect ("cents typed", proc.apvts.getRawParameterValue ("cents")->load(), -12.3, 0.01);
     for (auto* c : ed->getChildren()) if (auto* i = dynamic_cast<IntervalField*> (c)) { i->set (7); expect ("interval: fifth", now(), 7, 0.001); }
+    // the big knob rolls through the cents into the next semitone, both ways
+    for (double from : { 7.95, -0.05, -7.95 })
+    {
+        Knob* k = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
+        field ("Ratio").set (std::pow (2.0, from / 12)); double last = now(); bool even = true; juce::String trail;
+        for (int i = 0; i < 10; ++i)
+        {
+            k->keyPressed (juce::KeyPress (juce::KeyPress::upKey));
+            even = even && std::abs (now() - last - 0.01) < 1e-4; last = now();
+            trail << (int) proc.apvts.getRawParameterValue ("semitones")->load() << "/" << juce::String (proc.apvts.getRawParameterValue ("cents")->load(), 0) << " ";
+        }
+        std::printf ("1 cent steps: %s %s\n", trail.toRawUTF8(), even ? "OK" : "FAIL");
+    }
     // interference: a short sequence with one burst in it
     for (int i = 0; i < 24; ++i)
     {

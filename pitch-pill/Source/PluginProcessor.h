@@ -28,6 +28,10 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     double getShift() const;   // semitones incl. cents
+    // Semitones and cents are two parameters. While the editor writes both, the audio
+    // follows this total, so rolling over from +7.99 to +8.00 never blips.
+    void holdShift (double total) { held.store (total); }
+    void releaseShift() { held.store (kFree); }
 
 private:
     PitchEngine engine;
@@ -39,6 +43,8 @@ private:
     std::atomic<float>* mix = nullptr;
     double sr = 48000;
     int maxBlock = 512;
+    static constexpr double kFree = 1000.0;
+    std::atomic<double> held { kFree };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchPillProcessor)
 };

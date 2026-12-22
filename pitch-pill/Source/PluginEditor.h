@@ -17,7 +17,21 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     float getValue() const { return value; }
 
+    // Fine mode for the big knob: it runs through every cent, over both parameters.
+    // Moved slowly, one pixel is one cent; the faster the hand, the longer the stride.
+    struct Fine
+    {
+        std::function<double()> get;                 // semitones, with cents
+        std::function<void (double)> set;
+        std::function<void (bool)> gesture;          // true = begins
+    };
+    void setFine (Fine f) { fine = std::move (f); }
+    static double stride (double pixels);            // cents for one mouse movement
+
 private:
+    Fine fine;
+    double fineNow = 0;
+    int lastY = 0;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
@@ -92,7 +106,7 @@ private:
     void buildPlate();
     double param (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
     void setParam (const char* id, double v);
-    void setTotalShift (double semitones);      // splits it into semitones and cents
+    void setTotalShift (double semitones, bool nearest = true, bool gesture = true);   // splits it into semitones and cents
     void setRatio (double r) { setTotalShift (12.0 * std::log2 (juce::jlimit (0.25, 4.0, r))); }
     double source() const { return (double) proc.apvts.state.getProperty ("sourceFreq", 440.0); }
     PitchPillProcessor& proc;
@@ -104,6 +118,7 @@ private:
     juce::Rectangle<int> screenArea, semisLabel, centsLabel, formantLabel, mixLabel, modeLabel, keepLabel;
     juce::Rectangle<int> semisValue, centsValue, formantValue, mixValue, noteStrip;
     int shownMode = 0;
+    double shownShift = 0;
     juce::Image plateImg;
     juce::String semisText, centsText, formantText, mixText;
     juce::TooltipWindow tips { this, 600 };

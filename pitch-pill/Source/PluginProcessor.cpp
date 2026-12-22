@@ -33,7 +33,12 @@ PitchPillProcessor::PitchPillProcessor()
     if (! apvts.state.hasProperty ("sourceFreq")) apvts.state.setProperty ("sourceFreq", 440.0, nullptr);
 }
 
-double PitchPillProcessor::getShift() const { return (double) semis->load() + (double) cents->load() / 100.0; }
+double PitchPillProcessor::getShift() const
+{
+    const double h = held.load();
+    if (h < kFree) return h;
+    return juce::jlimit (-24.0, 24.0, (double) semis->load() + (double) cents->load() / 100.0);
+}
 
 bool PitchPillProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
