@@ -18,7 +18,7 @@ struct HandSpeed
     {
         const double tau = 0.045, dt = std::clamp (milliseconds / 1000.0, 0.0, 0.5);
         speed = speed * std::exp (-dt / tau) + std::abs (pixels) / tau;
-        const double x = std::clamp ((speed - 45.0) / 215.0, 0.0, 1.0);
+        const double x = std::clamp ((speed - 40.0) / 100.0, 0.0, 1.0);
         return pixels * (1.0 + (fullTracking - 1.0) * x * x * (3.0 - 2.0 * x));
     }
 };
