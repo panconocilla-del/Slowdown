@@ -159,25 +159,27 @@ float Knob::yFor (double st) const
     const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom;
     return y1 + (y0 - y1) * (float) ((st + 24.0) / 48.0);
 }
-double Knob::stFor (float y) const
-{
-    const double y0 = kTravelTop, y1 = getHeight() - kTravelBottom;
-    return (y1 - y) / (y1 - y0) * 48.0 - 24.0;       // goes on past the ends: choose() stops there
-}
 float Knob::capY() const { return yFor (held && chosen ? choice : (double) value); }
 
-// pointer: the pitch under the pointer, past the ends too. moved: what it moved since the last time. In semitones
-double Knob::follow (double pointer, double moved) const
+void Knob::follow (double pixels, double seconds)
 {
-    const double px = 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom), step = std::abs (moved) / px;
-    const double small = juce::jlimit (0.0, 1.0, (8.0 - step) / 5.0);        // 1: a careful move. 0: a sweep, which closes the gap
-    const double gap = pointer - moved - loose;
-    double to = loose + moved * (small * 0.01 / (kSlackPixels * px) + 1.0 - small);
-    if (gap * moved > 0) to += (1.0 - small) * juce::jlimit (-std::abs (moved), std::abs (moved), gap);
-    else if (small <= 0) to = pointer;
-    // less slack close to the ends, so that both are reached a few pixels past them
-    auto slack = [px] (double left) { return px * juce::jlimit (0.0, kSlack, left / px + 10.0); };
-    return juce::jlimit (-24.0, 24.0, juce::jlimit (pointer - slack (24.0 - pointer), pointer + slack (pointer + 24.0), to));
+    // the speed of the last twentieth of a second, the same whether the mouse reports 30 or 1000 times a second
+    constexpr double window = 0.05;
+    const double kept = std::exp (-seconds / window);
+    speed = speed * kept + std::abs (pixels) * (seconds > 1.0e-4 ? (1.0 - kept) / seconds : 1.0 / window);
+    const double slow = juce::jlimit (0.0, 1.0, (kQuick - speed) / (kQuick - kSlow));
+    const double full = 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom), moved = pixels * full;
+    double part = moved * std::pow (kSlowCent * 0.01 / full, slow);
+    if (slow > 0)
+    {   // and never more than one cent at once with a slow hand, however seldom the mouse reports
+        const double most = 0.01 * std::pow (1000.0, juce::jmax (0.0, 1.0 - slow / 0.8));
+        part = juce::jlimit (-most, most, part);
+    }
+    behind = juce::jlimit (-24.0 - loose, 24.0 - loose, behind + moved - part);
+    // a sweep makes up, little by little, for what the slow part left behind
+    const double extra = behind * moved > 0 ? (1.0 - slow) * juce::jlimit (-0.5 * std::abs (moved), 0.5 * std::abs (moved), behind) : 0.0;
+    behind -= extra;
+    loose = juce::jlimit (-24.0, 24.0, loose + part + extra);
 }
 void Knob::choose (double st)
 {
@@ -229,12 +231,13 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     held = true;
     chosen = false;
     fine = e.mods.isShiftDown() || e.mods.isCtrlDown();
-    grab = e.position.y - yFor (value);              // touching it moves nothing: from here on it follows the hand
     dragY = e.getScreenY();
     from = e.position.y;
     dragStart = value;
     loose = value;
+    behind = speed = 0;
     lastY = from;
+    lastTime = e.eventTime;
     attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
@@ -246,21 +249,27 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
         fine = shift;
         from = e.position.y;
         dragStart = chosen ? (float) choice : value;
-        grab = e.position.y - yFor (dragStart);
         loose = dragStart;
+        behind = speed = 0;
         lastY = from;
+        lastTime = e.eventTime;
         return;
     }
     // fractions of a pixel count too (sharp screens send them): waiting for a whole one would start with a jerk
     const float up = from - e.position.y;
     if (role != plain && ! chosen && up == 0) return;
+    if (role == fader && ! hidden && e.source.isMouse())
+    {   // no cursor and no screen edge while it is being dragged
+        hidden = true;
+        e.source.enableUnboundedMouseMovement (true);
+    }
     // Shift: only the distance counts, always from where Shift was pressed, so no part of a cent gets lost
     if (role == fader && ! fine)
     {
         if (e.position.y == lastY) return;
-        const double here = stFor (e.position.y - grab);
-        loose = follow (here, here - stFor (lastY - grab));
+        follow (lastY - e.position.y, juce::jmax (0.0, (e.eventTime - lastTime).inSeconds()));
         lastY = e.position.y;
+        lastTime = e.eventTime;
         choose (loose);
         return;
     }
@@ -268,11 +277,17 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     const auto r = param.getNormalisableRange();
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * (shift ? 0.15f : 1.0f), true);
 }
-void Knob::mouseUp (const juce::MouseEvent&)
+void Knob::mouseUp (const juce::MouseEvent& e)
 {
     if (! held) return;
     if (chosen) attach.setValueAsPartOfGesture ((float) choice);     // what is left is what was picked
     held = chosen = false;
+    if (std::exchange (hidden, false) && e.source.isUnboundedMouseMovementEnabled())
+    {
+        auto mouse = e.source;
+        mouse.enableUnboundedMouseMovement (false);
+        mouse.setScreenPosition (localPointToGlobal (juce::Point<float> ((float) getWidth() * 0.5f, capY())));
+    }
     attach.endGesture();
     repaint();
 }

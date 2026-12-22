@@ -36,23 +36,25 @@ public:
 private:
     void paintFader (juce::Graphics&);
     float yFor (double st) const;
-    double stFor (float y) const;
     void choose (double st);
     static constexpr double kFinePixels = 4.0;       // with Shift, this far for every cent
-    // The plain drag: one pixel of the scale is 15 cents, too much for a small move. So the cap hangs from
-    // the pointer with some slack, at most half a cap. Inside the slack a cent takes 2 pixels; once it is
-    // taken up, the cap goes along one to one. No clock in it: slow or fast, it never stays behind
-    static constexpr double kSlack = 14.0, kSlackPixels = 2.0;
-    double follow (double pointer, double moved) const;
-    double loose = 0;                                // where the drag has it, before rounding to the cent
+    // The plain drag. One pixel of the scale is 15 cents, so what a pixel is worth depends on how fast the
+    // hand goes, all along the way: a slow hand gets every cent, a quick one gets the scale one to one.
+    // The cursor is hidden meanwhile and comes back on the cap, so the two are never seen apart
+    static constexpr double kSlowCent = 0.35;                    // cents a pixel, for a slow hand
+    static constexpr double kSlow = 240.0, kQuick = 420.0;       // pixels a second
+    void follow (double pixels, double seconds);
+    double loose = 0, behind = 0, speed = 0;         // before rounding to the cent; what the scale is ahead by; px/s
     float lastY = 0;
+    juce::Time lastTime;
+    bool hidden = false;
     void parameterMoved (float v);
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;
     int hot = kNoMark;                               // the mark under the pointer
     double choice = 0;                               // the last pitch picked in this drag
     float wheelSum = 0;                              // crumbs of a notch, from wheels that send it in pieces
-    float from = 0, grab = 0;                                  // from the cap to the pointer, kept for the whole drag
+    float from = 0;
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
