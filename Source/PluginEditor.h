@@ -9,6 +9,7 @@ class SpeedKnob : public juce::Component
 {
 public:
     SpeedKnob (juce::RangedAudioParameter& p);
+    ~SpeedKnob() override { if (held) attach.endGesture(); }     // the window was closed in the middle of a drag
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -23,7 +24,8 @@ private:
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment attach;
     float value = 1.0f, dragStartValue = 1.0f;
-    int dragStartY = 0;
+    float dragStartY = 0;
+    bool held = false, fine = false;
 };
 
 // A soft key printed on the LCD: shows a text, opens a menu

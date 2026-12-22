@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(ReelXSpeed VERSION 0.2.0)
+project(ReelXSpeed VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,7 +27,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(ReelXSpeed
-    COMPANY_NAME "Reel-X"
+    COMPANY_NAME "panconocilla"
     PRODUCT_NAME "REEL-X Speed"
     PLUGIN_MANUFACTURER_CODE Rexl
     PLUGIN_CODE Rxsp

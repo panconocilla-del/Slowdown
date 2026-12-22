@@ -41,7 +41,7 @@ void ReelXSpeedProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.setSpeed (speedParam->load());
     engine.prepare (sampleRate, getTotalNumOutputChannels());
-    setLatencySamples (Varispeed::kLatency);
+    setLatencySamples (engine.latency());
     wasPlaying = false;
     expectedHostPos = -1;
 }
@@ -56,7 +56,7 @@ void ReelXSpeedProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Restart in sync whenever Ableton starts playing or jumps (loop, click on the timeline)
     bool playing = false;
     juce::int64 hostPos = -1;
-    int gridAt = -1;   // sample of this block where the tape snaps back onto the beat
+    int gridAt = -1;   // sample of this block where a beat to snap back onto arrives
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
@@ -77,27 +77,22 @@ void ReelXSpeedProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
         }
 
+    // what arrives now is heard latency() samples later: that is when the tape has to jump
     if (playing && (! wasPlaying || (hostPos >= 0 && expectedHostPos >= 0 && std::abs (hostPos - expectedHostPos) > 2)))
-        engine.resync();
+        engine.resyncWhenHeard();
+    else if (gridAt >= 0)
+        engine.resyncWhenHeard (gridAt);
+    else if (wasPlaying && ! playing)
+        engine.resync();          // the song stopped: the tape stops with it
 
     wasPlaying = playing;
     expectedHostPos = (playing && hostPos >= 0) ? hostPos + n : -1;
 
     engine.setSpeed (speedParam->load());
+    float* ptrs[2] = {};
     const int nch = juce::jmin (2, buffer.getNumChannels());
-    auto run = [&] (int start, int len)
-    {
-        float* ptrs[2] = {};
-        for (int c = 0; c < nch; ++c) ptrs[c] = buffer.getWritePointer (c, start);
-        if (len > 0) engine.process (ptrs, nch, len);
-    };
-    if (gridAt >= 0 && ! engine.isTurbo())
-    {
-        run (0, gridAt);
-        engine.resync();
-        run (gridAt, n - gridAt);
-    }
-    else run (0, n);
+    for (int c = 0; c < nch; ++c) ptrs[c] = buffer.getWritePointer (c);
+    engine.process (ptrs, nch, n);
     lagSeconds.store ((float) engine.lagSeconds());
 }
 

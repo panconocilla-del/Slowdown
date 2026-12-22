@@ -3,7 +3,8 @@
 Plugin VST3 de una sola perilla: cambia la velocidad de la cinta (varispeed) de 0.50x a 1.50x. El tono y la duración cambian a la vez, como en una cinta real. En la pantalla verde, una tortuga se duerme cuando la velocidad baja y sale disparada cuando sube.
 
 - Por debajo de 1x el sonido se queda atrás y se alarga.
-- Por encima de 1x se acelera hasta alcanzar el audio de la pista. Cuando ya no queda cinta entra el TURBO: el tono sigue arriba, sin cambiar la duración.
+- Por encima de 1x se acelera hasta alcanzar el audio de la pista. Cuando ya no queda cinta entra el TURBO: el tono sigue arriba, sin cambiar la duración. Usa el mismo motor en el tiempo que PITCH PILL, así que el plugin informa a Ableton de 25 ms de latencia, que se compensan solos.
+- En Ableton aparece en la carpeta `panconocilla`, junto a PITCH PILL.
 - Al darle al play en Ableton, o al saltar a otro punto de la canción, empieza de nuevo sincronizado.
 - SYNC (1/4, 1/2, 1, 2 o 4 compases): por debajo de 1x, la cinta vuelve a engancharse a la canción en cada división del tempo.
 - PRESETS con ajustes listos. Todos los saltos llevan un fundido de 8 ms para que no suene un clic.

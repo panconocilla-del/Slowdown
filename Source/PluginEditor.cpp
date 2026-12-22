@@ -41,6 +41,9 @@ SpeedKnob::SpeedKnob (juce::RangedAudioParameter& p)
     setTitle ("Speed");
 }
 
+// Whole hundredths, or thousandths with Shift: what the display says is what sounds, and 1.00x is exactly 1
+static float tidy (float v, bool fine) { const float k = fine ? 1000.0f : 100.0f; return std::round (v * k) / k; }
+
 void SpeedKnob::set (float v, bool gesture)
 {
     v = juce::jlimit (ReelXSpeedProcessor::kMin, ReelXSpeedProcessor::kMax, v);
@@ -50,31 +53,50 @@ void SpeedKnob::set (float v, bool gesture)
 
 void SpeedKnob::mouseDown (const juce::MouseEvent& e)
 {
-    dragStartY = e.getScreenY();
+    held = true;
+    fine = e.mods.isShiftDown() || e.mods.isCtrlDown();
+    dragStartY = e.position.y;
     dragStartValue = value;
     attach.beginGesture();
 }
 
 void SpeedKnob::mouseDrag (const juce::MouseEvent& e)
 {
-    const float k = e.mods.isShiftDown() || e.mods.isCtrlDown() ? 0.1f : 1.0f;
-    set (dragStartValue + (float) (dragStartY - e.getScreenY()) / 130.0f * kRange * k, true);
+    if (! held) return;
+    const bool shift = e.mods.isShiftDown() || e.mods.isCtrlDown();
+    if (shift != fine)
+    {   // pressed or let go on the way: carry on from here, without a jump
+        fine = shift;
+        dragStartY = e.position.y;
+        dragStartValue = value;
+        return;
+    }
+    if (e.position.y == dragStartY && value == dragStartValue) return;
+    set (tidy (dragStartValue + (dragStartY - e.position.y) / 130.0f * kRange * (fine ? 0.1f : 1.0f), fine), true);
 }
 
-void SpeedKnob::mouseUp (const juce::MouseEvent&) { attach.endGesture(); }
-void SpeedKnob::mouseDoubleClick (const juce::MouseEvent&) { set (1.0f, false); }
+void SpeedKnob::mouseUp (const juce::MouseEvent&)
+{
+    if (! held) return;
+    held = false;
+    attach.endGesture();
+}
+void SpeedKnob::mouseDoubleClick (const juce::MouseEvent& e) { mouseUp (e); set (1.0f, false); }
 
 void SpeedKnob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     const float dir = (w.deltaY > 0) ? 1.0f : (w.deltaY < 0 ? -1.0f : 0.0f);
-    set (value + dir * kRange * (e.mods.isShiftDown() ? 0.004f : 0.02f), false);
+    if (dir == 0 || held) return;
+    const bool small = e.mods.isShiftDown();
+    set (tidy (value + dir * (small ? 0.001f : 0.01f), small), false);
 }
 
 bool SpeedKnob::keyPressed (const juce::KeyPress& k)
 {
-    const float st = k.getModifiers().isShiftDown() ? 0.005f : 0.02f;
-    if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) { set (value + st, false); return true; }
-    if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) { set (value - st, false); return true; }
+    const bool small = k.getModifiers().isShiftDown();
+    const float st = small ? 0.001f : 0.01f;
+    if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) { set (tidy (value + st, small), false); return true; }
+    if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) { set (tidy (value - st, small), false); return true; }
     if (k.isKeyCode (juce::KeyPress::homeKey)) { set (1.0f, false); return true; }
     return false;
 }
@@ -226,7 +248,8 @@ void ReelXSpeedEditor::timerCallback()
     syncKey.setText (juce::String ("SYNC ") + kSyncNames[sync]);
     const float v = knob.getValue();
     scene.setSpeed (v);
-    const auto txt = juce::String (v, 2) + "x";
+    const bool whole = std::abs (v * 100.0f - std::round (v * 100.0f)) < 0.02f;
+    const auto txt = juce::String (v, whole ? 2 : 3) + "x";
     if (txt != shown) { shown = txt; repaint (valueArea); }
     const bool behind = proc.lagSeconds.load() > 0.01f;
     if (behind != ledLit) { ledLit = behind; repaint (622, 8, 40, 40); }

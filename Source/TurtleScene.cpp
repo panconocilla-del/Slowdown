@@ -289,7 +289,11 @@ void TurtleScene::step (float dt)
         zTimer -= dt;
         if (zTimer <= 0) { zTimer = 1.1f; parts.push_back ({ 2, (float) (headX + 11), (float) (GY - 16), 6, -9, 2.6f, 2.6f, rng.nextFloat() * 6 }); }
     }
-    else zTimer = 0;
+    else
+    {   // awake: the Zs go with the dream
+        zTimer = 0;
+        parts.erase (std::remove_if (parts.begin(), parts.end(), [] (const Part& p) { return p.kind == 2; }), parts.end());
+    }
     if (m == chill && rng.nextFloat() < dt * 0.25f)
         parts.push_back ({ 3, (float) (headX + 12), (float) (base - 14), 3, -6, 1.6f });
 
