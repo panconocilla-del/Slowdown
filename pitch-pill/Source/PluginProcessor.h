@@ -31,13 +31,14 @@ public:
     // One value holds the whole pitch: the parameter "pitch", in semitones, -24 to +24.
     // The fader, CENTS, the screen and the sound all read it. Semitones and cents are only
     // two ways of writing it down: -8.98 is -8 semitones and -98 cents.
-    double getShift() const { return std::round ((double) pitch->load() * 1000.0) / 1000.0; }
+    // It moves in whole cents: 4801 values, ends included, and no others.
+    double getShift() const { return std::round ((double) pitch->load() * 100.0) / 100.0; }
     double pitchRatio() const { return std::pow (2.0, getShift() / 12.0); }
     struct Parts { int semitones; double cents; };
     static Parts split (double total)
     {
-        const int thousandths = juce::roundToInt (total * 1000.0);
-        return { thousandths / 1000, (thousandths % 1000) / 10.0 };      // both cut towards zero, so they share the sign
+        const int all = juce::roundToInt (total * 100.0);
+        return { all / 100, (double) (all % 100) };      // both cut towards zero, so they share the sign
     }
 
 private:

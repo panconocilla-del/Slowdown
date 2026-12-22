@@ -20,7 +20,7 @@ public:
     void setReadout (double total, int wholeSemis, double fineCents, double sourceHz) { shift = total; semis = wholeSemis; cents = fineCents; src = sourceHz; }
     void paint (juce::Graphics&) override;
     void triggerNoise() { noise.trigger (H); }
-    void showHint() { hintLeft = 3.0f; }             // how to tune, for three seconds, on the card's empty edge
+    void showHint (bool wheel) { hintLeft = 3.0f; hintWheel = wheel; }             // how to tune, for three seconds, on the card's empty edge
     bool hintShown() const { return hintLeft > 0; }
 
     static constexpr int W = 144, H = 86;
@@ -51,5 +51,6 @@ private:
     float joy = 0, chew = 0, gape = 0, blink = 0, sparkIn = 0;
     int eaten = 0;
     float hintLeft = 0;
+    bool hintWheel = false;
     juce::Random rng;
 };

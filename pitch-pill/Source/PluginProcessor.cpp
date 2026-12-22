@@ -5,7 +5,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "pitch", 1 }, "Pitch",
-        juce::NormalisableRange<float> (-24.0f, 24.0f, 0.001f), 0.0f,
+        juce::NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("st").withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2); })));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode", 1 }, "Mode",
         juce::StringArray { "Fast", "HQ", "Live", "Drum" }, 0));

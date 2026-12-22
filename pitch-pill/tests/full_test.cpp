@@ -99,7 +99,29 @@ static void controls()
 
     // Shift on the way: a cent a pixel, no jump when pressed or let go
     { const int sh = juce::ModifierKeys::shiftModifier; float y = k->capY(); k->mouseDown (ev (k, y)); y -= 50; k->mouseDrag (ev (k, y)); const double a0 = st(); k->mouseDrag (ev (k, y, 1, sh)); const double a1 = st(); y -= 20; k->mouseDrag (ev (k, y, 1, sh)); const double a2 = st(); k->mouseDrag (ev (k, y)); const double a3 = st(); y -= 10; k->mouseDrag (ev (k, y)); const double a4 = st(); k->mouseUp (ev (k, y)); pump (300);
-      check (a0 == a1 && std::abs (a2 - a1 - 0.2) < 1e-6 && a3 == a2 && std::abs (a4 - a3 - 10 * 48.0 / (bottom - top)) < 0.011 && st() == a4, "Shift in the middle of a drag: fine, and no jump either way", juce::String (a0, 2) + " " + juce::String (a2, 2) + " " + juce::String (a4, 2)); }
+      check (a0 == a1 && std::abs (a2 - a1 - 0.07) < 1e-6 && a3 == a2 && std::abs (a4 - a3 - 10 * 48.0 / (bottom - top)) < 0.011 && st() == a4, "Shift in the middle of a drag: fine, and no jump either way", juce::String (a0, 2) + " " + juce::String (a2, 2) + " " + juce::String (a4, 2)); }
+
+    // cent by cent: 4801 values, each one within reach of the hand
+    { const int sh = juce::ModifierKeys::shiftModifier; auto V = [&] { return juce::roundToInt (st() * 100); };
+      for (auto [a0, b0] : { std::pair<int, int> { 420, 421 }, { 421, 422 }, { -1200, -1201 }, { 1, 0 }, { 0, -1 }, { -421, -420 }, { 2399, 2400 } })
+      {   juce::MouseWheelDetails w { 0, b0 > a0 ? 0.234f : -0.234f, false, false, false }; field ("Semitones value")->set (a0 / 100.0); k->mouseWheelMove (ev (k, 80), w); const int byWheel = V();
+          field ("Semitones value")->set (a0 / 100.0); const float y = k->capY(); k->mouseDown (ev (k, y, 1, sh)); k->mouseDrag (ev (k, y - (float) (b0 - a0) * 3, 1, sh)); const int byHand = V(); k->mouseUp (ev (k, y - (float) (b0 - a0) * 3, 1, sh)); pump (60);
+          check (byWheel == b0 && byHand == b0 && V() == b0 && cf->get() == b0 % 100, juce::String (a0 / 100.0, 2) + " to " + juce::String (b0 / 100.0, 2) + ", wheel and Shift", juce::String (st(), 2)); }
+      // the whole way with Shift, a pixel at a time: every value once, in order, none left out
+      for (int dir : { 1, -1 }) { field ("Semitones value")->set (-dir * 24.0); const float y = k->capY(); k->mouseDown (ev (k, y, 1, sh)); std::vector<int> seen { V() }; bool same = true; for (int i = 1; i <= 14410; ++i) { k->mouseDrag (ev (k, y - (float) (dir * i), 1, sh)); if (V() != seen.back()) seen.push_back (V()); if (i % 50 == 0) same = same && agree(); }
+          bool all = seen.size() == 4801; for (size_t i = 1; i < seen.size(); ++i) all = all && seen[i] - seen[i - 1] == dir; k->mouseUp (ev (k, y - (float) (dir * 14410), 1, sh)); check (all && same && V() == dir * 2400, juce::String ("Shift, end to end ") + (dir > 0 ? "up" : "down") + ": all 4801 values, one after another", juce::String ((int) seen.size())); }
+      // crumbs of movement (sharp screens, slow hands) add up: 40 moves of a tenth of a pixel are 4 pixels
+      { field ("Semitones value")->set (4.2); const float y = k->capY(); k->mouseDown (ev (k, y, 1, sh)); for (int i = 1; i <= 90; ++i) k->mouseDrag (ev (k, y - (float) i * 0.1f, 1, sh)); check (V() == 423, "90 moves of a tenth of a pixel: 3 cents, nothing lost", juce::String (st(), 2)); k->mouseUp (ev (k, y - 9, 1, sh)); }
+      // Shift on and off thirty times in one drag
+      { field ("Semitones value")->set (-3.33); float y = k->capY(); k->mouseDown (ev (k, y)); int jumps = 0; for (int i = 0; i < 30; ++i) { const int m = i % 2 ? sh : 0; const int was = V(); k->mouseDrag (ev (k, y, 1, m)); if (i > 0 && V() != was) ++jumps; y -= (float) (r.nextInt (13) - 6); const int b0 = V(); k->mouseDrag (ev (k, y, 1, m)); if (i % 2 && std::abs (V() - b0) > 2) ++jumps; } const int last = V(); k->mouseUp (ev (k, y)); pump (300); check (jumps == 0 && V() == last, "Shift on and off 30 times in a drag: no jump, and it stays", juce::String (jumps)); }
+      // every value by wheel, by typing, from the host, and saved
+      int wheel = 0, typed = 0, host = 0, saved = 0; field ("Semitones value")->set (-24); juce::MouseWheelDetails up { 0, 0.234f, false, false, false }; for (int i = -2399; i <= 2400; ++i) { k->mouseWheelMove (ev (k, 80), up); if (V() != i) ++wheel; }
+      auto* q = p.apvts.getParameter ("pitch"); PitchPillProcessor other;
+      for (int i = -2400; i <= 2400; ++i) { field ("Semitones value")->set (juce::String (i / 100.0, 2).getDoubleValue()); if (V() != i || q->getCurrentValueAsText() != juce::String (i / 100.0, 2)) ++typed; const float n = q->getValue(); q->setValueNotifyingHost (0.3f); q->setValueNotifyingHost (n); if (V() != i || p.pitchRatio() != std::pow (2.0, (i / 100.0) / 12.0)) ++host; if (i % 7 == 0) { juce::MemoryBlock m; p.getStateInformation (m); other.setStateInformation (m.getData(), (int) m.getSize()); if (other.getShift() != p.getShift()) ++saved; } }
+      check (wheel == 0, "wheel, from -24.00 to +24.00: 4800 notches, 4800 cents", juce::String (wheel)); check (typed == 0, "4801 values typed", juce::String (typed)); check (host == 0, "4801 values written and read back by the host, same ratio in the sound", juce::String (host)); check (saved == 0, "saved and opened", juce::String (saved));
+      { field ("Semitones value")->set (4.2); juce::MouseWheelDetails w { 0, 0.0293f, false, true, false }; for (int i = 0; i < 8; ++i) k->mouseWheelMove (ev (k, 80), w); check (V() == 421, "a notch sent in 8 pieces is one cent (it was eight)", juce::String (st(), 2)); }
+      // a lane of automation, as slow as it gets: only whole cents reach the screen and the sound
+      { int off = 0; for (int i = 0; i <= 3000; ++i) { q->setValueNotifyingHost (0.58f + (float) i * 1.0e-6f); if (std::abs (p.apvts.getRawParameterValue ("pitch")->load() - (float) st()) > 3e-6f || ! agree()) ++off; } check (off == 0, "slow automation: screen, knob and sound read the same cent", juce::String (off)); } }
 
     // the jump back: old news from the host during and right after a drag
     { field ("Semitones value")->set (0); pump (30); std::atomic<bool> go { true }; const float c = k->capY(); k->mouseDown (ev (k, c)); k->mouseDrag (ev (k, at (7.43)));
@@ -126,7 +148,7 @@ static void controls()
     {
         const double hz = 20 + r.nextDouble() * 5000, ratio = std::pow (2.0, (r.nextDouble() * 48 - 24) / 12);
         dynamic_cast<ValueField*> (child ("Source frequency"))->set (hz); dynamic_cast<ValueField*> (child ("Ratio"))->set (ratio);
-        const double back = dynamic_cast<ValueField*> (child ("Ratio"))->get(); if (std::abs (1200 * std::log2 (back / ratio)) > 0.06) { check (false, "typed ratio comes back", juce::String (ratio, 5) + " > " + juce::String (back, 5)); break; }
+        const double back = dynamic_cast<ValueField*> (child ("Ratio"))->get(); if (std::abs (1200 * std::log2 (back / ratio)) > 0.51) { check (false, "typed ratio comes back", juce::String (ratio, 5) + " > " + juce::String (back, 5)); break; }
         dynamic_cast<ValueField*> (child ("Destination frequency"))->set (hz); const double src = dynamic_cast<ValueField*> (child ("Source frequency"))->get();
         if (std::abs (p.getShift() - juce::jlimit (-24.0, 24.0, 12 * std::log2 (hz / src))) > 0.0011) { check (false, "typed destination", juce::String (hz)); break; }
         if (round == 199) check (true, "200 random ratios and frequencies typed, all exact to 0.1 cent");
@@ -224,6 +246,13 @@ static void sound()
         PitchPillProcessor p; setp (p, "mode", (float) m); auto o = run (p, 48000, 256, 7.0, [] (long t) { return 0.4f * (float) std::sin (2 * M_PI * 220 * (double) t / 48000); }, [&] (double s) { setp (p, "pitch", s < 4 ? juce::jlimit (-24.0f, 24.0f, (float) (-24 + (s - 0.5) * 16)) : (float) (0.8 * std::sin (s * 9))); });
         double drop = 9, pk = 0, kink = 0; for (size_t i = 24000; i + 2400 < o.size(); i += 2400) { double e = 0; for (size_t j = i; j < i + 2400; ++j) { e += o[j] * o[j]; pk = std::max (pk, (double) std::abs (o[j])); kink = std::max (kink, (double) std::abs (o[j] - 2 * o[j - 1] + o[j - 2])); } drop = std::min (drop, std::sqrt (e / 2400)); }
         check (drop > 0.12 && pk < 0.95 && kink < 0.06, juce::String (mn[m]) + ": fader swept -24 to +24 and around 0 while playing", "quietest 50 ms " + juce::String (20 * std::log10 (drop / 0.283), 1) + " dB, peak " + juce::String (pk, 2) + ", sharpest bend " + juce::String (kink, 4));
+    }
+    for (int m : { 0, 1, 2 })
+    {   // what is shown is what sounds: 1 kHz in, and the note that comes out, measured to a tenth of a cent
+        double worst = 0; juce::String t; for (double v : { 4.20, 4.21, 4.22, 4.65, -12.0, -12.01, 0.01, -8.98 })
+        { PitchPillProcessor p; setp (p, "mode", (float) m); setp (p, "pitch", (float) v); auto o = run (p, 48000, 512, 4.2, [] (long i) { return 0.4f * (float) std::sin (2 * M_PI * 1000 * (double) i / 48000); }); const double want = 1000 * std::pow (2.0, p.getShift() / 12); double best = 0, got = 0;
+          for (double c = -6; c <= 6; c += 0.1) { const double f = want * std::pow (2.0, c / 1200); double re = 0, im = 0; for (int i = 0; i < 131072; i += 3) { const double h = 0.5 - 0.5 * std::cos (2 * M_PI * i / 131072), a = 2 * M_PI * f * i / 48000; re += h * o[(size_t) i + 48000] * std::cos (a); im += h * o[(size_t) i + 48000] * std::sin (a); } if (re * re + im * im > best) { best = re * re + im * im; got = c; } } worst = std::max (worst, std::abs (got)); t << juce::String (v, 2) << ":" << juce::String (got, 1) << " "; }
+        check (worst < 0.55, juce::String (mn[m]) + ": the note that sounds is the number shown, furthest " + juce::String (worst, 1) + " cents", t);
     }
     {   PitchPillProcessor p; setp (p, "pitch", -12); auto o = run (p, 48000, 512, 1.0, [] (long) { return 0.0f; }); float pk = 0; for (float x : o) pk = std::max (pk, std::abs (x)); check (pk < 1e-6f, "silence in, silence out"); }
     for (int m = 0; m < 4; ++m)

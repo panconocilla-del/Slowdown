@@ -341,7 +341,7 @@ void PillScreen::paint (juce::Graphics& g)
         g.fillRect (r);
         g.setColour (kPal[3].withAlpha (a));
         g.setFont (Fonts::mono (S * 5.6f));
-        g.drawText (juce::String::fromUTF8 ("RUEDA = 1 CENT  \xc2\xb7  DOBLE CLIC = 0"), r, juce::Justification::centred, false);
+        g.drawText (juce::String::fromUTF8 (hintWheel ? "RUEDA = 1 CENT  \xc2\xb7  DOBLE CLIC = 0" : "SHIFT = FINO  \xc2\xb7  RUEDA = 1 CENT"), r, juce::Justification::centred, false);
     }
 
     noise.paint (g, area, S, W, H, kPal[0], kPal[3]);

@@ -166,10 +166,9 @@ double Knob::stFor (float y) const
 }
 float Knob::capY() const { return yFor (held && chosen ? choice : (double) value); }
 
-void Knob::choose (double st, bool tenths)
+void Knob::choose (double st)
 {
-    const double grid = tenths ? 1000.0 : 100.0;     // whole cents, or tenths with Shift
-    choice = std::round (juce::jlimit (-24.0, 24.0, st) * grid) / grid;
+    choice = std::round (juce::jlimit (-24.0, 24.0, st) * 100.0) / 100.0;     // rounded here and only here, to the cent
     chosen = true;
     attach.setValueAsPartOfGesture ((float) choice);
     repaint();
@@ -206,7 +205,7 @@ void Knob::mouseExit (const juce::MouseEvent&) { if (hot != kNoMark) { hot = kNo
 
 void Knob::mouseDown (const juce::MouseEvent& e)
 {
-    if (role == fader && onTouch) onTouch();
+    if (role == fader && onTouch) onTouch (false);
     onMark = false;
     if (const int mark = markAt (e.position); mark != kNoMark)
     {   // straight to it, exactly. It is a button, not the start of a drag
@@ -216,7 +215,7 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     }
     held = true;
     chosen = false;
-    fine = e.mods.isShiftDown();
+    fine = e.mods.isShiftDown() || e.mods.isCtrlDown();
     grab = e.position.y - yFor (value);              // touching it moves nothing: from here on it follows the hand
     dragY = e.getScreenY();
     from = e.position.y;
@@ -237,8 +236,11 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     }
     // fractions of a pixel count too (sharp screens send them): waiting for a whole one would start with a jerk
     const float up = from - e.position.y;
-    if (role == fader && ! fine) { if (chosen || up != 0) choose (stFor (e.position.y - grab), false); return; }
-    if (role != plain) { if (chosen || up != 0) choose (dragStart + up * (role == cents && fine ? 0.001 : 0.01), role == cents && fine); return; }
+    if (role != plain && ! chosen && up == 0) return;
+    // Plain drag of the fader: the cap goes with the pointer, and one pixel is 48 / 314 semitones, 15 cents.
+    // Shift: only the distance counts, always from where Shift was pressed, so no part of a cent gets lost
+    if (role == fader && ! fine) { choose (stFor (e.position.y - grab)); return; }
+    if (role != plain) { choose ((double) dragStart + (double) up * 0.01 / (fine ? kFinePixels : 1.0)); return; }
     const auto r = param.getNormalisableRange();
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * (shift ? 0.15f : 1.0f), true);
 }
@@ -261,10 +263,22 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
 {
     const float dir = w.deltaY > 0 ? 1.0f : (w.deltaY < 0 ? -1.0f : 0.0f);
     if (dir == 0 || held) return;
-    if (role != plain)      // a cent a notch. Shift: a tenth. Ctrl/Cmd: a semitone
+    if (role != plain)      // a cent a notch. Ctrl/Cmd: a semitone
     {
-        if (role == fader && onTouch) onTouch();
-        set (value + dir * (e.mods.isCtrlDown() || e.mods.isCommandDown() ? 1.0f : e.mods.isShiftDown() ? 0.001f : 0.01f), false);
+        if (role == fader && onTouch) onTouch (true);
+        // fine wheels and trackpads send a notch in many pieces: a whole one counts, a piece does not
+        bool pieces = w.isSmooth;
+       #if JUCE_WINDOWS
+        pieces = pieces || std::abs (w.deltaY) < 0.2f;
+       #endif
+        if (pieces)
+        {
+            if (wheelSum * dir < 0) wheelSum = 0;
+            wheelSum += w.deltaY;
+            if (std::abs (wheelSum) < 0.2f) return;
+        }
+        wheelSum = 0;
+        set (value + dir * (e.mods.isCtrlDown() || e.mods.isCommandDown() ? 1.0f : 0.01f), false);
         return;
     }
     // Shift: tenths, on the knobs that have them
@@ -273,7 +287,7 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
 }
 bool Knob::keyPressed (const juce::KeyPress& k)
 {
-    const float unit = role == plain ? wheel : k.getModifiers().isShiftDown() ? 0.001f : 0.01f;
+    const float unit = role == plain ? wheel : 0.01f;
     float step = 0;
     if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::rightKey)) step = unit;
     else if (k.isKeyCode (juce::KeyPress::downKey) || k.isKeyCode (juce::KeyPress::leftKey)) step = -unit;
@@ -564,7 +578,7 @@ void ValueField::type()
     ed.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (0xff16301a));
     ed.setColour (juce::CaretComponent::caretColourId, juce::Colour (0xff16301a));
     ed.setIndents (4, 1);
-    ed.setInputRestrictions (9, "0123456789.,-+");
+    ed.setInputRestrictions (9, juce::String::fromUTF8 ("0123456789.,-+\xe2\x88\x92\xe2\x80\x93"));      // the typographic minus too
     ed.setText (juce::String (get(), decimals), false);
     addAndMakeVisible (ed);
     ed.setBounds (getLocalBounds());
@@ -580,7 +594,7 @@ void ValueField::type()
 void ValueField::finish (bool keep)
 {
     if (editor == nullptr) return;
-    const auto text = editor->getText().replaceCharacter (',', '.').trim();
+    const auto text = editor->getText().replaceCharacter (',', '.').replaceCharacter (0x2212, '-').replaceCharacter (0x2013, '-').trim();
     editor.reset();
     if (keep && text.containsAnyOf ("0123456789")) set (text.trimCharactersAtStart ("+").getDoubleValue());
 }
@@ -626,12 +640,12 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
       destField ("Destination frequency", "Where that note should land, in Hz: sets the shift for you. Drag, or double-click to type"),
       ratioField ("Ratio", "0.25 to 4. 0.5 = an octave down, 2 = an octave up. Drag, or double-click to type"),
       semisField ("Semitones value", "Double-click to type"),
-      centsField ("Cents value", "Double-click to type, in tenths if you like"),
+      centsField ("Cents value", "Double-click to type"),
       formantField ("Formant value", "Double-click to type"),
       mixField ("Mix value", "Double-click to type")
 {
     semis.setRole (Knob::fader);
-    semis.onTouch = [this] { screen.showHint(); };
+    semis.onTouch = [this] (bool wheel) { screen.showHint (wheel); };
     cents.setRole (Knob::cents);
     interval.get = [this] { return juce::roundToInt (proc.getShift()); };
     interval.set = [this] (int st) { setParam ("pitch", st); };
@@ -659,10 +673,10 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     centsField.set = [this] (double v) { setParam ("pitch", PitchPillProcessor::split (proc.getShift()).semitones + juce::jlimit (-100.0, 100.0, v) / 100.0); };
     centsField.perPixel = 0;                         // dragging is the knob's job
     centsField.setMouseCursor (juce::MouseCursor::IBeamCursor);
-    cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: tenths. Double-click: no cents");
+    cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: slower still. Double-click: no cents");
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("The whole pitch, -24 to +24. Click a printed number to go exactly there. Shift: a cent a pixel. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
+    semis.setTooltip ("The whole pitch, -24 to +24. Click a printed number to go exactly there. Hold Shift for single cents. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
@@ -818,10 +832,8 @@ void PitchPillEditor::timerCallback()
     const auto s3 = (fo > 0.04f ? "+" : "") + juce::String (fo, 1);
     const auto s4 = juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("mix")->load())) + "%";
     const auto ct = (float) parts.cents;
-    const bool wholeCents = std::abs (ct - std::round (ct)) < 0.05f;
-    const bool wholeCent = std::abs (shift * 100.0 - std::round (shift * 100.0)) < 0.01;
-    const auto s1 = (shift > 0 ? "+" : "") + juce::String (shift, wholeCent ? 2 : 3);
-    const auto s2 = (ct > 0.04f ? "+" : "") + (wholeCents ? juce::String (juce::roundToInt (ct)) : juce::String (ct, 1));
+    const auto s1 = (shift > 0 ? "+" : "") + juce::String (shift, 2);
+    const auto s2 = (ct > 0 ? "+" : "") + juce::String (juce::roundToInt (ct));
     // repaint only what has changed
     auto update = [this] (juce::String& shownText, const juce::String& now, juce::Rectangle<int> where) { if (shownText != now) { shownText = now; repaint (where); } };
     update (semisText, s1, semisValue);

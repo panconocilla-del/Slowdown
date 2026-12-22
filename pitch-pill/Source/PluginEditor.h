@@ -27,7 +27,7 @@ public:
     float capY() const;                              // centre of the cap, in this component
     int markAt (juce::Point<float> p) const;         // the printed octave under a point (-24..24), or kNoMark
     static constexpr int kNoMark = 99;
-    std::function<void()> onTouch;                   // the fader was used: a chance to show how it is tuned
+    std::function<void (bool wheel)> onTouch;                   // the fader was used: a chance to show how it is tuned
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
@@ -37,12 +37,14 @@ private:
     void paintFader (juce::Graphics&);
     float yFor (double st) const;
     double stFor (float y) const;
-    void choose (double st, bool tenths);
+    void choose (double st);
+    static constexpr double kFinePixels = 3.0;       // with Shift, this far for every cent
     void parameterMoved (float v);
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;
     int hot = kNoMark;                               // the mark under the pointer
     double choice = 0;                               // the last pitch picked in this drag
+    float wheelSum = 0;                              // crumbs of a notch, from wheels that send it in pieces
     float from = 0, grab = 0;                                  // from the cap to the pointer, kept for the whole drag
     void set (float v, bool gesture);
     juce::RangedAudioParameter& param;

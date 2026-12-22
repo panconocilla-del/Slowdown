@@ -16,7 +16,7 @@ int main()
         juce::File f (juce::String ("/tmp/pill_") + s.name + ".png"); f.deleteFile();
         juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
     }
-    { for (auto* c : ed->getChildren()) if (auto* q = dynamic_cast<PillScreen*> (c)) q->showHint(); juce::MessageManager::getInstance()->runDispatchLoopUntil (200); auto img = ed->createComponentSnapshot (ed->getLocalBounds()); juce::File f ("/tmp/pill_hint.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
+    { for (auto* c : ed->getChildren()) if (auto* q = dynamic_cast<PillScreen*> (c)) q->showHint (false); juce::MessageManager::getInstance()->runDispatchLoopUntil (200); auto img = ed->createComponentSnapshot (ed->getLocalBounds()); juce::File f ("/tmp/pill_hint.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
     // typed values: destination, ratio, interval
     auto field = [&] (const char* title) -> ValueField& { for (auto* c : ed->getChildren()) if (c->getTitle() == title) return dynamic_cast<ValueField&> (*c); std::abort(); };
     auto now = [&] { return proc.getShift(); };
