@@ -557,6 +557,31 @@ void StepButton::paintButton (juce::Graphics& g, bool over, bool down)
     if (dir > 0) g.fillRoundedRectangle (juce::Rectangle<float> (3.2f, 13.0f).withCentre (c), 1.0f);
 }
 
+SizeKey::SizeKey() : juce::Button ("Window size")
+{
+    setTitle ("Window size");
+    setTooltip ("The size of this window: 100, 150 or 200 %");
+    setWantsKeyboardFocus (false);                   // the space bar is the DAW's
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void SizeKey::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto r = getLocalBounds().toFloat().reduced (1.5f).translated (0, down ? 0.8f : 0.0f);
+    const juce::Colour ink (0xff3a1c28);
+    g.setColour (ink.withAlpha (over ? 0.22f : 0.10f));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (ink.withAlpha (0.75f));
+    g.drawRoundedRectangle (r, 5.0f, 1.2f);
+    // a small window inside a bigger one
+    const juce::Rectangle<float> big (r.getX() + 7, r.getCentreY() - 6, 15, 12);
+    g.drawRect (big, 1.2f);
+    g.fillRect (big.withTrimmedTop (6).withTrimmedRight (8));
+    g.setColour (ink);
+    g.setFont (Fonts::mono (13.5f));
+    g.drawText (juce::String (percent) + "%", r.withTrimmedLeft (24).withTrimmedRight (4), juce::Justification::centred, false);
+}
+
 void SlideSwitch::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (2);
@@ -730,7 +755,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: slower still. Double-click: no cents");
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("The whole pitch, -24 to +24. Drag to move it with the mouse. With Shift: a cent every four pixels. Click a printed number to go exactly there. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
+    semis.setTooltip ("The whole pitch, -24 to +24. Drag to move it with the mouse. With Shift: a cent every four pixels. Click a printed number to go exactly there. Wheel, or the CENTS knob: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
@@ -750,9 +775,74 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     for (auto* f : { &sourceField, &destField, &ratioField, &semisField, &centsField, &formantField, &mixField }) addAndMakeVisible (f);
     addAndMakeVisible (semiDown);
     addAndMakeVisible (semiUp);
+    sizeKey.onClick = [this] { showSizes(); };
+    addAndMakeVisible (sizeKey);
+    setResizeLimits (820, 470, 820, 470);            // it grows by scale only: a host that rounds a pixel must not stretch it
     setSize (820, 470);
+    followZoom();
     setOpaque (true);
     startTimerHz (60);
+}
+
+static juce::PropertiesFile::Options settingsFile()
+{
+    juce::PropertiesFile::Options o;
+    o.applicationName = "PITCH PILL";
+    o.folderName = "panconocilla";
+    o.filenameSuffix = ".settings";
+    o.osxLibrarySubFolder = "Application Support";
+    return o;
+}
+
+// What the project says; if it says nothing, the last size picked in any project
+int PitchPillEditor::zoomWanted() const
+{
+    const int z = proc.apvts.state.getProperty ("windowSize", 0);
+    for (int k : kZooms) if (k == z) return z;
+    static const int last = juce::PropertiesFile (settingsFile()).getIntValue ("windowSize", 100);
+    for (int k : kZooms) if (k == last) return last;
+    return 100;
+}
+
+bool PitchPillEditor::fits (int percent) const
+{
+    if (percent == 100 || ! isShowing()) return true;
+    const auto now = getScreenBounds();
+    const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (now);
+    return d == nullptr || (now.getWidth() * percent / zoom <= d->userArea.getWidth() && now.getHeight() * percent / zoom <= d->userArea.getHeight());
+}
+
+// Asked when the window opens and when a project is loaded with it open. One saved on a bigger screen opens
+// at the largest size that fits on this one, and the project keeps what it had
+void PitchPillEditor::followZoom()
+{
+    const int wanted = zoomWanted();
+    if (wanted == zoomAsked) return;
+    int z = wanted;
+    for (int i = (int) std::size (kZooms); --i > 0;) if (z == kZooms[i] && ! fits (z)) z = kZooms[i - 1];
+    if (isShowing()) zoomAsked = wanted;             // only then is it known which screen it is on
+    if (z == zoom) { sizeKey.setPercent (zoom); return; }
+    zoom = z;
+    sizeKey.setPercent (zoom);
+    setScaleFactor (fromHost);
+}
+
+void PitchPillEditor::pickZoom (int percent)
+{
+    proc.apvts.state.setProperty ("windowSize", percent, nullptr);
+    juce::PropertiesFile file (settingsFile());
+    file.setValue ("windowSize", percent);
+    file.saveIfNeeded();
+    zoomAsked = 0;
+    followZoom();
+}
+
+void PitchPillEditor::showSizes()
+{
+    juce::PopupMenu m;
+    for (int z : kZooms) m.addItem (z, juce::String (z) + "%" + (fits (z) ? "" : "  (too big for this screen)"), fits (z), z == zoom);
+    juce::Component::SafePointer<PitchPillEditor> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sizeKey), [self] (int r) { if (self != nullptr && r > 0) self->pickZoom (r); });
 }
 
 // A whole semitone or nothing: past the end there would be no way to keep the cents
@@ -765,6 +855,7 @@ void PitchPillEditor::resized()
 {
     screenArea = { 22, 54, 460, 289 };
     screen.setBounds (screenArea.reduced (12));
+    sizeKey.setBounds (524, 13, 74, 24);
     // the fader takes the whole height
     semis.setBounds (490, 48, 160, 350);
     semisValue = { 520, 402, 100, 32 };
@@ -889,6 +980,7 @@ void PitchPillEditor::setParam (const char* id, double v)
 
 void PitchPillEditor::timerCallback()
 {
+    followZoom();
     const double shift = proc.getShift();
     const auto parts = PitchPillProcessor::split (shift);
     screen.setReadout (shift, parts.semitones, parts.cents, source());

@@ -3,33 +3,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cstdio>
-#if JUCE_WINDOWS
- #define NOMINMAX
- #include <windows.h>
-#endif
+#include "hand.h"
 
 static int fails = 0, passed = 0;
 static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 static void check (bool ok, const juce::String& what, const juce::String& got) { ok ? ++passed : ++fails; std::printf ("%s %s\n       %s\n", ok ? "ok  " : "FAIL", what.toRawUTF8(), got.toRawUTF8()); std::fflush (stdout); }
-
-namespace hand
-{
-   #if JUCE_WINDOWS
-    static void at (int x, int y) { SetCursorPos (x, y); }
-    static void by (int dy) { POINT p; GetCursorPos (&p); SetCursorPos (p.x, p.y + dy); }
-    static void send (INPUT i) { SendInput (1, &i, sizeof (INPUT)); }
-    static void button (bool down) { INPUT i {}; i.type = INPUT_MOUSE; i.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; send (i); }
-    static void wheel (int n) { INPUT i {}; i.type = INPUT_MOUSE; i.mi.dwFlags = MOUSEEVENTF_WHEEL; i.mi.mouseData = (DWORD) (n * WHEEL_DELTA); send (i); }
-    static void shift (bool down) { INPUT i {}; i.type = INPUT_KEYBOARD; i.ki.wVk = VK_SHIFT; i.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP; send (i); }
-   #else
-    static void run (const juce::String& s) { if (std::system (("xdotool " + s).toRawUTF8()) != 0) { std::printf ("xdotool is missing\n"); std::exit (2); } }
-    static void at (int x, int y) { run ("mousemove " + juce::String (x) + " " + juce::String (y)); }
-    static void by (int dy) { run ("mousemove_relative -- 0 " + juce::String (dy)); }
-    static void button (bool down) { run (down ? "mousedown 1" : "mouseup 1"); }
-    static void wheel (int n) { run (n > 0 ? "click 4" : "click 5"); }
-    static void shift (bool down) { run (down ? "keydown shift" : "keyup shift"); }
-   #endif
-}
 
 int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
 {
@@ -37,10 +15,16 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
     if (argc > 1) juce::Desktop::getInstance().setGlobalScaleFactor (juce::String (argv[1]).getFloatValue());
     PitchPillProcessor p;
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-    ed->setTopLeftPosition (60, 60);
-    ed->addToDesktop (0);
-    ed->setVisible (true);
-    ed->toFront (true);
+    // a window around it that follows its size, as a DAW does
+    struct Holder : juce::Component { void childBoundsChanged (juce::Component* c) override { setSize (c->getBoundsInParent().getWidth(), c->getBoundsInParent().getHeight()); } } holder;
+    auto* pill = dynamic_cast<PitchPillEditor*> (ed.get());
+    p.apvts.state.setProperty ("windowSize", 100, nullptr);
+    holder.addAndMakeVisible (*ed);
+    ed->setTopLeftPosition (0, 0);
+    holder.setBounds (60, 40, ed->getWidth(), ed->getHeight());
+    holder.addToDesktop (0);
+    holder.setVisible (true);
+    holder.toFront (true);
     pump (500);
     Knob* k = nullptr;
     for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
@@ -153,8 +137,19 @@ check (a == b && f == run (b, b + 3) && c == b + 3 && d > c && d - c <= 5 * scal
         for (int i = 0; i < 2; ++i) { hand::button (true); pump (40); hand::button (false); pump (60); }
         check (cents() == 0, "a real double click: 0.00", text (cents()));
     }
+    for (int z : { 150, 200, 100 })
+    {   // the other sizes: the cap still goes with the pointer, and Shift is still cent by cent
+        p.apvts.state.setProperty ("windowSize", z, nullptr); pump (400);
+        const auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
+        if (820 * z / 100 > area.getWidth() || 470 * z / 100 > area.getHeight()) { check (pill->getZoom() < z, "size " + juce::String (z) + "% does not fit on this screen: a smaller one", juce::String (pill->getZoom()) + "%"); continue; }
+        const bool size = pill->getZoom() == z && holder.getWidth() == 820 * z / 100 && holder.getHeight() == 470 * z / 100;
+        set (217); grab(); const auto y0 = drawn(); drag (20, -1); const auto moved20 = y0 - drawn(); const int up = cents(); letGo(); pump (500);
+        set (217); hand::shift (true); grab(); const auto v = drag (juce::roundToInt (20 * scale * z / 100), -1); letGo(); hand::shift (false); pump (500);
+        check (size && std::abs (moved20 - 20) < 0.2 && up > 217 && v == run (217, 222), "size " + juce::String (z) + "%: 20 px of mouse are 20 px of cap, and Shift goes cent by cent", juce::String (holder.getWidth()) + " x " + juce::String (holder.getHeight()) + ", cap " + juce::String (moved20, 2) + " px  |  " + list (v));
+    }
     std::printf ("\n%d moves, %d never arrived; the window took %.1f ms on average, %.0f at most\n", moved, lost, waited / std::max (1, moved), longest);
     k->removeMouseListener (&ear);
+    holder.removeChildComponent (ed.get());
     std::printf ("\n%d passed, %d failed\n", passed, fails);
     return fails;
 }

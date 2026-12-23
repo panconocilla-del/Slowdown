@@ -26,8 +26,16 @@ jobs:
           find build-pill -type d -name "PITCH PILL.vst3" -prune -exec cp -R {} pack/ \;
           cd pack && 7z a -tzip ../out/PITCH-PILL-Windows.zip . > /dev/null
       - name: Build the tests
-        run: cmake --build build-pill --config Release --target mouse_test full_test --parallel 4
+        run: cmake --build build-pill --config Release --target mouse_test full_test host_test --parallel 4
+      - name: A screen big enough for the window at 200 %
+        shell: powershell
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: The finished .vst3 in a host
+        if: always()
+        run: ./build-pill/host_test_artefacts/Release/host_test.exe "$(find pack -type d -name 'PITCH PILL.vst3' | head -1)" 2>&1 | tee out/host_test.txt; exit ${PIPESTATUS[0]}
       - name: The real mouse of Windows on the fader
+        if: always()
         run: ./build-pill/mouse_test_artefacts/Release/mouse_test.exe 2>&1 | tee out/mouse_test.txt; exit ${PIPESTATUS[0]}
       - name: The whole plugin
         if: always()

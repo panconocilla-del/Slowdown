@@ -29,6 +29,7 @@ public:
     static constexpr int kNoMark = 99;
     std::function<void (bool wheel)> onTouch;                   // the fader was used: a chance to show how it is tuned
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { if (role == fader && onTouch) onTouch (false); }      // seen before it is touched
     void mouseExit (const juce::MouseEvent&) override;
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
     // How far the hand goes for a cent: the CENTS knob, and either of them with Shift.
@@ -78,6 +79,17 @@ public:
     const int dir;
 private:
     bool atLimit = false;
+};
+
+// The size of the window, printed on the plate: opens a menu
+class SizeKey : public juce::Button
+{
+public:
+    SizeKey();
+    void setPercent (int p) { if (percent != p) { percent = p; repaint(); } }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+private:
+    int percent = 100;
 };
 
 // Slide switch with two or three positions. Each position sends one parameter value.
@@ -140,8 +152,20 @@ public:
     explicit PitchPillEditor (PitchPillProcessor&);
     void paint (juce::Graphics&) override;
     void resized() override;
+    // The host's scale (the screen at 150 %, say) and the size picked here go one on top of the other
+    void setScaleFactor (float hostScale) override { fromHost = hostScale; AudioProcessorEditor::setScaleFactor (fromHost * (float) zoom / 100.0f); }
+    int getZoom() const { return zoom; }
+    void pickZoom (int percent);                     // for this project, and for the next PITCH PILL that is opened
 
 private:
+    static constexpr int kZooms[] = { 100, 150, 200 };
+    float fromHost = 1.0f;
+    int zoom = 100, zoomAsked = 0;
+    int zoomWanted() const;
+    bool fits (int percent) const;
+    void followZoom();
+    void showSizes();
+    SizeKey sizeKey;
     void timerCallback() override;
     void buildPlate();
     void paintBackground (juce::Graphics&);
