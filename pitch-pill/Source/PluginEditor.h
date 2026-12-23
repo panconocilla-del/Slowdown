@@ -31,8 +31,8 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
-    // How far the hand goes for a cent. The mouse moves in whole pixels, so a pixel must never be worth
-    // more than a cent: at ten cents a pixel only every tenth value could be reached (2.17, 2.27, 2.37...)
+    // How far the hand goes for a cent: the CENTS knob, and either of them with Shift.
+    // The plain drag of the fader is one to one with the slot instead, some 15 cents a pixel: for single cents, Shift
     static constexpr double kPixelsPerCent = 1.0, kFinePixelsPerCent = 4.0;
     // Is Shift (or Ctrl) down right now? Asked to the system, not to the event: see fineKey. The tests put their own hand here
     std::function<bool (const juce::MouseEvent&)> isFine = fineKey;
@@ -44,11 +44,9 @@ private:
     float yFor (double st) const;
     void choose (double wantedCents);
     // The drag is relative and always the same, whatever the speed of the hand. Each movement is added to the
-    // one before, unrounded. The cursor is hidden meanwhile and comes back on the cap.
-    // A finger cannot be hidden: there the cap goes with it, one to one
+    // one before, unrounded. Without Shift the cap goes with the pointer, or the finger, one to one
     double loose = 0;                                // where the drag has it, in cents, before rounding
     float lastY = 0;
-    bool hidden = false;
     void parameterMoved (float v);
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;

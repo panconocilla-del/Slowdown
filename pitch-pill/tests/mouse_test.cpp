@@ -19,12 +19,14 @@ namespace hand
     static void by (int dy) { POINT p; GetCursorPos (&p); SetCursorPos (p.x, p.y + dy); }
     static void send (INPUT i) { SendInput (1, &i, sizeof (INPUT)); }
     static void button (bool down) { INPUT i {}; i.type = INPUT_MOUSE; i.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; send (i); }
+    static void wheel (int n) { INPUT i {}; i.type = INPUT_MOUSE; i.mi.dwFlags = MOUSEEVENTF_WHEEL; i.mi.mouseData = (DWORD) (n * WHEEL_DELTA); send (i); }
     static void shift (bool down) { INPUT i {}; i.type = INPUT_KEYBOARD; i.ki.wVk = VK_SHIFT; i.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP; send (i); }
    #else
     static void run (const juce::String& s) { if (std::system (("xdotool " + s).toRawUTF8()) != 0) { std::printf ("xdotool is missing\n"); std::exit (2); } }
     static void at (int x, int y) { run ("mousemove " + juce::String (x) + " " + juce::String (y)); }
     static void by (int dy) { run ("mousemove_relative -- 0 " + juce::String (dy)); }
     static void button (bool down) { run (down ? "mousedown 1" : "mouseup 1"); }
+    static void wheel (int n) { run (n > 0 ? "click 4" : "click 5"); }
     static void shift (bool down) { run (down ? "keydown shift" : "keyup shift"); }
    #endif
 }
@@ -81,28 +83,49 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
     const double scale = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale;
     struct Way { int from, to; };
     const Way ways[] = { { 217, 222 }, { 222, 217 }, { 420, 423 }, { -1237, -1240 }, { -1240, -1237 }, { -2, 2 }, { 2, -2 }, { 2395, 2400 }, { -2395, -2400 } };
-    for (bool fine : { false, true })
-        for (auto w : ways)
-        {
-            const int n = std::abs (w.to - w.from), up = w.to > w.from ? -1 : 1;
-            set (w.from); if (fine) hand::shift (true); grab();
-            const auto v = drag (juce::roundToInt (n * scale * (fine ? 4 : 1)), up);
-            letGo(); if (fine) hand::shift (false); pump (200);
-            check (v == run (w.from, w.to) && cents() == w.to, juce::String (fine ? "Shift" : "plain") + " drag, a screen pixel at a time, " + text (w.from) + " to " + text (w.to), list (v) + "  | after letting go " + text (cents()));
-        }
+    // the plain drag: the cap goes with the pointer, one to one
+    const double perPixel = 4800.0 / ((double) k->getHeight() - Knob::kTravelTop - Knob::kTravelBottom) / scale;      // cents in a screen pixel
+    auto drawn = [&] { return k->localPointToGlobal (juce::Point<float> (0, k->capY())).y * scale; };
+    for (int from : { 217, -1237, 0 }) for (int dy : { -1, 1 })
+    {
+        set (from); grab(); const auto y0 = drawn(); bool good = true; juce::StringArray seen { text (from) };
+        for (int i = 1; i <= 20; ++i) { drag (1, dy); good = good && std::abs (cents() - (from - dy * i * perPixel)) <= 0.51 && std::abs (drawn() - y0 - dy * i) < 0.1; if (i <= 5) seen.add (text (cents())); }
+        const int last = cents(); letGo(); pump (400);
+        check (good && cents() == last, "plain drag from " + text (from) + (dy < 0 ? " up" : " down") + ", 20 px one by one: every pixel counts the same, and it stays", seen.joinIntoString ("  ") + "  ...  " + text (last) + "  | after letting go " + text (cents()));
+    }
+    for (auto w : ways)
+    {
+        const int n = std::abs (w.to - w.from), up = w.to > w.from ? -1 : 1;
+        set (w.from); hand::shift (true); grab();
+        const auto v = drag (juce::roundToInt (n * scale * 4), up);
+        letGo(); hand::shift (false); pump (400);
+        check (v == run (w.from, w.to) && cents() == w.to, "Shift drag, a screen pixel at a time, " + text (w.from) + " to " + text (w.to), list (v) + "  | after letting go " + text (cents()));
+    }
 
     {   // the same distance fast and slow
         int got[3]; const int many[3] = { 120, 12, 3 };
-        for (int i = 0; i < 3; ++i) { set (0); grab(); drag (many[i], -120 / many[i]); got[i] = cents(); letGo(); }
-        check (got[0] == got[1] && got[1] == got[2] && got[0] == juce::roundToInt (120 / scale), "120 px in 120, 12 and 3 moves: the same pitch, no acceleration", text (got[0]) + "  " + text (got[1]) + "  " + text (got[2]));
+        for (int i = 0; i < 3; ++i) { set (0); grab(); drag (many[i], -120 / many[i]); got[i] = cents(); letGo(); pump (400); }
+        check (got[0] == got[1] && got[1] == got[2] && got[0] == juce::roundToInt (120 * perPixel), "120 px in 120, 12 and 3 moves: the same pitch, no acceleration", text (got[0]) + "  " + text (got[1]) + "  " + text (got[2]));
     }
-    {   // up to the edge of the screen and beyond: the drag goes on (at the edge the system eats a few pixels of a move)
-        set (0); grab(); const auto v = drag (300, -8); letGo(); pump (300); const int whole = juce::roundToInt (2400 / scale);
-        check (std::is_sorted (v.begin(), v.end()) && v.back() <= whole * 101 / 100 && v.back() > whole * 95 / 100 && cents() == v.back(), "2400 px up, past the edge of the screen: it goes on, never back, and stays when let go", text (v.back()) + "  " + text (cents()));
+    for (int dir : { -1, 1 })
+    {   // the whole slot, and turning round at the end
+        set (dir * 2400); grab(); const int slot = juce::roundToInt (4800 / perPixel) + 20; const auto v = drag (slot / 5 + 1, dir * 5); const int end = cents(); const auto back = drag (1, -dir); letGo(); pump (400);
+        auto w = v; if (dir > 0) std::reverse (w.begin(), w.end());
+        check (end == -dir * 2400 && std::is_sorted (w.begin(), w.end()) && std::abs (std::abs (back.back() - end) - perPixel) < 1.01, juce::String ("from end to end, ") + (dir < 0 ? "up" : "down") + ": never stuck, never back, and the first pixel of return counts", text (v.front()) + " .. " + text (end) + " in " + juce::String ((int) v.size()) + " steps, back " + text (back.back()));
     }
-    {   // turning round
-        set (500); grab(); const auto a = drag (8, -1); const auto b = drag (8, 1); letGo();
-        check (a.back() - 500 == juce::roundToInt (8 / scale) && b.back() == 500 && (scale > 1 || b[1] == a.back() - 1), "turning round: the first pixel back already counts", list (a) + "  |  " + list (b));
+    {   // the wheel, over the fader
+        for (int dir : { 1, -1 })
+        {
+            set (217); const auto g = k->localPointToGlobal (juce::Point<float> ((float) k->getWidth() * 0.5f, k->capY())); hand::at (juce::roundToInt (g.x * scale), juce::roundToInt (g.y * scale)); pump (50);
+            std::vector<int> v { cents() }; for (int i = 0; i < 5; ++i) { hand::wheel (dir); pump (150); v.push_back (cents()); }
+            check (v == run (217, 217 + 5 * dir), juce::String ("the wheel ") + (dir > 0 ? "up" : "down") + ": a cent a notch", list (v));
+        }
+    }
+    for (auto [name, from, to] : { std::tuple<const char*, int, int> { "Semitone up", 217, 317 }, { "Semitone down", 217, 117 }, { "Semitone up", -1237, -1137 }, { "Semitone down", -1237, -1337 }, { "Semitone up", 2350, 2350 } })
+    {   // the two buttons, clicked
+        set (from); juce::Component* b = nullptr; for (auto* c : ed->getChildren()) if (c->getTitle() == name) b = c;
+        const auto g = b->localPointToGlobal (b->getLocalBounds().toFloat().getCentre()); hand::at (juce::roundToInt (g.x * scale), juce::roundToInt (g.y * scale)); pump (50); hand::button (true); pump (80); hand::button (false); pump (300);
+        check (cents() == to && std::abs (p.getShift() * 100 - to) < 1e-6, juce::String (name) + " clicked at " + text (from), text (from) + "  " + text (cents()));
     }
     {   // holding still
         set (217); grab(); drag (3, -1); const int c = cents(); pump (700); const int still = cents(); letGo(); pump (500);
@@ -119,12 +142,12 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
        #if JUCE_WINDOWS
         DestroyWindow (other);
        #endif
-        check (a == b && f == run (b, b + 3) && c == b + 3 && std::abs (d - c - 5) <= 1, "Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again", text (a) + "  |  " + list (f) + "  |  " + text (d));
+check (a == b && f == run (b, b + 3) && c == b + 3 && d > c && d - c <= 5 * scale * perPixel + 1, "Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again", text (a) + "  |  " + list (f) + "  |  " + text (d));
         std::printf ("       (JUCE's own mouse event said Shift was %s)\n", juceKnew ? "down: right" : "UP: wrong");
     }
     {   // small corrections one after another are not a double click; a double click still is one
         set (217); pump (900); juce::StringArray seen; bool good = true; int want = 217;
-        for (int i = 0; i < 4; ++i) { const int dy = i == 2 ? 1 : -1; grab(); drag (1, dy); letGo(); want -= dy; good = good && (scale > 1 || cents() == want) && std::abs (cents() - 217) < 5; seen.add (text (cents())); }
+        for (int i = 0; i < 4; ++i) { const int dy = i == 2 ? 1 : -1; grab(); drag (1, dy); letGo(); want -= juce::roundToInt (dy * perPixel); good = good && std::abs (cents() - want) <= 1; seen.add (text (cents())); }
         check (good, "four corrections of a pixel, one right after another: the pitch does not go to 0", seen.joinIntoString ("  "));
         pump (900); set (217); const auto g = k->localPointToGlobal (juce::Point<float> ((float) k->getWidth() * 0.5f, k->capY())); hand::at (juce::roundToInt (g.x * scale), juce::roundToInt (g.y * scale)); pump (50);
         for (int i = 0; i < 2; ++i) { hand::button (true); pump (40); hand::button (false); pump (60); }

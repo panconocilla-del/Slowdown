@@ -187,8 +187,8 @@ void Knob::choose (double wanted)
 void Knob::parameterMoved (float v)
 {
     value = v;
-    // late news from the host while this control is in the hand: the hand wins
-    if (held && chosen && std::abs ((double) v - choice()) > 0.0006) attach.setValueAsPartOfGesture ((float) choice());
+    // Host updates are read-only here. Never write back from a parameter callback.
+    // If old news comes in while this control is in the hand, the next move or the release puts the hand's value back
     repaint();
 }
 
@@ -228,7 +228,7 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     dragY = e.getScreenY();
     from = e.position.y;
     dragStart = value;
-    choiceCents = valueCents();
+    choiceCents = juce::roundToInt (100.0 * param.convertFrom0to1 (param.getValue()));
     loose = choiceCents;
     lastY = from;
     attach.beginGesture();
@@ -239,18 +239,18 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     const bool shift = isFine (e);
     if (role == fader)
     {
-        const double up = lastY - e.position.y;      // since the last event, and every fraction of it counts
-        const bool careful = fine || shift;          // Shift pressed or let go just now: this one still counts as fine
-        fine = shift;
+        // The unrounded position: getScreenY() is a whole number, and on a screen at 125 or 150 % some pixels
+        // would do nothing and the next one double. No cursor warping or unbounded movement during this drag.
+        const double deltaY = (double) lastY - (double) e.position.y;
         lastY = e.position.y;
-        if (up == 0) return;
-        if (! hidden && e.source.isMouse())
-        {   // no cursor and no screen edge while it is being dragged
-            hidden = true;
-            e.source.enableUnboundedMouseMovement (true);
-        }
-        const double normal = e.source.isTouch() ? 4800.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom) : 1.0 / kPixelsPerCent;
-        loose = juce::jlimit (-2400.0, 2400.0, loose + up * (careful ? 1.0 / kFinePixelsPerCent : normal));
+        const bool careful = fine || shift;          // Shift pressed or let go just now: this move still counts as fine
+        fine = shift;
+        if (deltaY == 0.0) return;
+
+        const double travel = juce::jmax (1.0, (double) getHeight() - kTravelTop - kTravelBottom);
+        const double centsPerPixel = careful ? 1.0 / kFinePixelsPerCent : 4800.0 / travel;
+        // Preserve the fractional remainder between events; clamp at the ends.
+        loose = juce::jlimit (-2400.0, 2400.0, loose + deltaY * centsPerPixel);
         choose (loose);
         return;
     }
@@ -271,14 +271,8 @@ void Knob::mouseUp (const juce::MouseEvent& e)
 {
     if (! held) return;
     isDrag = chosen && e.getLengthOfMousePress() >= kClickMs;
-    if (chosen) attach.setValueAsPartOfGesture ((float) choice());     // what is left is what was picked
+    if (chosen) attach.setValueAsPartOfGesture ((float) choice());     // what is left is what was picked, whatever the host said meanwhile
     held = chosen = false;
-    if (std::exchange (hidden, false) && e.source.isUnboundedMouseMovementEnabled())
-    {
-        auto mouse = e.source;
-        mouse.enableUnboundedMouseMovement (false);
-        mouse.setScreenPosition (localPointToGlobal (juce::Point<float> ((float) getWidth() * 0.5f, capY())));
-    }
     attach.endGesture();
     repaint();
 }
@@ -736,7 +730,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: slower still. Double-click: no cents");
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("The whole pitch, -24 to +24. Drag: a cent a pixel. With Shift: a cent every four. Click a printed number to go exactly there. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
+    semis.setTooltip ("The whole pitch, -24 to +24. Drag to move it with the mouse. With Shift: a cent every four pixels. Click a printed number to go exactly there. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");
