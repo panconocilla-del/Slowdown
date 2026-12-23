@@ -1,40 +1,40 @@
 display scale 1.00
 ok   plain drag, a screen pixel at a time, 2.17 to 2.22
-       2.17  2.18  2.19  2.20  2.21  2.22
+       2.17  2.18  2.19  2.20  2.21  2.22  | after letting go 2.22
 ok   plain drag, a screen pixel at a time, 2.22 to 2.17
-       2.22  2.21  2.20  2.19  2.18  2.17
+       2.22  2.21  2.20  2.19  2.18  2.17  | after letting go 2.17
 ok   plain drag, a screen pixel at a time, 4.20 to 4.23
-       4.20  4.21  4.22  4.23
+       4.20  4.21  4.22  4.23  | after letting go 4.23
 ok   plain drag, a screen pixel at a time, -12.37 to -12.40
-       -12.37  -12.38  -12.39  -12.40
-FAIL plain drag, a screen pixel at a time, -12.40 to -12.37
-       -12.40  -12.39  -12.38  -12.37
+       -12.37  -12.38  -12.39  -12.40  | after letting go -12.40
+ok   plain drag, a screen pixel at a time, -12.40 to -12.37
+       -12.40  -12.39  -12.38  -12.37  | after letting go -12.37
 ok   plain drag, a screen pixel at a time, -0.02 to 0.02
-       -0.02  -0.01  0.00  0.01  0.02
+       -0.02  -0.01  0.00  0.01  0.02  | after letting go 0.02
 ok   plain drag, a screen pixel at a time, 0.02 to -0.02
-       0.02  0.01  0.00  -0.01  -0.02
+       0.02  0.01  0.00  -0.01  -0.02  | after letting go -0.02
 ok   plain drag, a screen pixel at a time, 23.95 to 24.00
-       23.95  23.96  23.97  23.98  23.99  24.00
+       23.95  23.96  23.97  23.98  23.99  24.00  | after letting go 24.00
 ok   plain drag, a screen pixel at a time, -23.95 to -24.00
-       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00
+       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00  | after letting go -24.00
 ok   Shift drag, a screen pixel at a time, 2.17 to 2.22
-       2.17  2.18  2.19  2.20  2.21  2.22
+       2.17  2.18  2.19  2.20  2.21  2.22  | after letting go 2.22
 ok   Shift drag, a screen pixel at a time, 2.22 to 2.17
-       2.22  2.21  2.20  2.19  2.18  2.17
+       2.22  2.21  2.20  2.19  2.18  2.17  | after letting go 2.17
 ok   Shift drag, a screen pixel at a time, 4.20 to 4.23
-       4.20  4.21  4.22  4.23
+       4.20  4.21  4.22  4.23  | after letting go 4.23
 ok   Shift drag, a screen pixel at a time, -12.37 to -12.40
-       -12.37  -12.38  -12.39  -12.40
+       -12.37  -12.38  -12.39  -12.40  | after letting go -12.40
 ok   Shift drag, a screen pixel at a time, -12.40 to -12.37
-       -12.40  -12.39  -12.38  -12.37
+       -12.40  -12.39  -12.38  -12.37  | after letting go -12.37
 ok   Shift drag, a screen pixel at a time, -0.02 to 0.02
-       -0.02  -0.01  0.00  0.01  0.02
+       -0.02  -0.01  0.00  0.01  0.02  | after letting go 0.02
 ok   Shift drag, a screen pixel at a time, 0.02 to -0.02
-       0.02  0.01  0.00  -0.01  -0.02
+       0.02  0.01  0.00  -0.01  -0.02  | after letting go -0.02
 ok   Shift drag, a screen pixel at a time, 23.95 to 24.00
-       23.95  23.96  23.97  23.98  23.99  24.00
+       23.95  23.96  23.97  23.98  23.99  24.00  | after letting go 24.00
 ok   Shift drag, a screen pixel at a time, -23.95 to -24.00
-       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00
+       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00  | after letting go -24.00
 ok   120 px in 120, 12 and 3 moves: the same pitch, no acceleration
        1.20  1.20  1.20
 ok   2400 px up, past the edge of the screen: it goes on, never back, and stays when let go
@@ -46,7 +46,11 @@ ok   stopped with the button down, then let go: nothing moves by itself
 ok   Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again
        2.27  |  2.27  2.28  2.29  2.30  |  2.34
        (JUCE's own mouse event said Shift was UP: wrong)
+ok   four corrections of a pixel, one right after another: the pitch does not go to 0
+       2.18  2.19  2.18  2.19
+ok   a real double click: 0.00
+       0.00
 
-666 moves, 1 never arrived; the window took 19.3 ms on average, 544 at most
+670 moves, 0 never arrived; the window took 18.1 ms on average, 158 at most
 
-22 passed, 1 failed
+25 passed, 0 failed

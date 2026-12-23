@@ -135,10 +135,10 @@ ok   FAST: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.
 ok   HQ: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.0 4.21:-0.0 4.22:-0.0 4.65:-0.0 -12.00:-0.0 -12.01:-0.0 0.01:-0.0 -8.98:-0.0 
 ok   LIVE: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.0 4.21:-0.0 4.22:-0.0 4.65:-0.0 -12.00:-0.0 -12.01:-0.0 0.01:-0.0 -8.98:-0.0 
 ok   silence in, silence out                                        
-ok   FAST: CPU with 128-sample blocks                               4.1 % on average, heavy blocks 0.36 of 2.67 ms
-ok   HQ: CPU with 128-sample blocks                                 5.6 % on average, heavy blocks 0.94 of 2.67 ms
-ok   LIVE: CPU with 128-sample blocks                               4.1 % on average, heavy blocks 0.36 of 2.67 ms
-ok   DRUM: CPU with 128-sample blocks                               3.6 % on average, heavy blocks 0.26 of 2.67 ms
+ok   FAST: CPU with 128-sample blocks                               3.8 % on average, heavy blocks 0.34 of 2.67 ms
+ok   HQ: CPU with 128-sample blocks                                 5.3 % on average, heavy blocks 0.86 of 2.67 ms
+ok   LIVE: CPU with 128-sample blocks                               4.0 % on average, heavy blocks 0.34 of 2.67 ms
+ok   DRUM: CPU with 128-sample blocks                               3.3 % on average, heavy blocks 0.29 of 2.67 ms
 ok   700 random moves, window reopening, with audio running on its own thread 
 
 142 passed, 0 failed
