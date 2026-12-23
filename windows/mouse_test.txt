@@ -1,22 +1,16 @@
 display scale 1.00
-ok   plain drag, a screen pixel at a time, 2.17 to 2.22
-       2.17  2.18  2.19  2.20  2.21  2.22  | after letting go 2.22
-ok   plain drag, a screen pixel at a time, 2.22 to 2.17
-       2.22  2.21  2.20  2.19  2.18  2.17  | after letting go 2.17
-ok   plain drag, a screen pixel at a time, 4.20 to 4.23
-       4.20  4.21  4.22  4.23  | after letting go 4.23
-ok   plain drag, a screen pixel at a time, -12.37 to -12.40
-       -12.37  -12.38  -12.39  -12.40  | after letting go -12.40
-ok   plain drag, a screen pixel at a time, -12.40 to -12.37
-       -12.40  -12.39  -12.38  -12.37  | after letting go -12.37
-ok   plain drag, a screen pixel at a time, -0.02 to 0.02
-       -0.02  -0.01  0.00  0.01  0.02  | after letting go 0.02
-ok   plain drag, a screen pixel at a time, 0.02 to -0.02
-       0.02  0.01  0.00  -0.01  -0.02  | after letting go -0.02
-ok   plain drag, a screen pixel at a time, 23.95 to 24.00
-       23.95  23.96  23.97  23.98  23.99  24.00  | after letting go 24.00
-ok   plain drag, a screen pixel at a time, -23.95 to -24.00
-       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00  | after letting go -24.00
+ok   plain drag from 2.17 up, 20 px one by one: every pixel counts the same, and it stays
+       2.17  2.32  2.48  2.63  2.78  2.93  ...  5.23  | after letting go 5.23
+ok   plain drag from 2.17 down, 20 px one by one: every pixel counts the same, and it stays
+       2.17  2.02  1.86  1.71  1.56  1.41  ...  -0.89  | after letting go -0.89
+ok   plain drag from -12.37 up, 20 px one by one: every pixel counts the same, and it stays
+       -12.37  -12.22  -12.06  -11.91  -11.76  -11.61  ...  -9.31  | after letting go -9.31
+ok   plain drag from -12.37 down, 20 px one by one: every pixel counts the same, and it stays
+       -12.37  -12.52  -12.68  -12.83  -12.98  -13.13  ...  -15.43  | after letting go -15.43
+ok   plain drag from 0.00 up, 20 px one by one: every pixel counts the same, and it stays
+       0.00  0.15  0.31  0.46  0.61  0.76  ...  3.06  | after letting go 3.06
+ok   plain drag from 0.00 down, 20 px one by one: every pixel counts the same, and it stays
+       0.00  -0.15  -0.31  -0.46  -0.61  -0.76  ...  -3.06  | after letting go -3.06
 ok   Shift drag, a screen pixel at a time, 2.17 to 2.22
        2.17  2.18  2.19  2.20  2.21  2.22  | after letting go 2.22
 ok   Shift drag, a screen pixel at a time, 2.22 to 2.17
@@ -36,21 +30,35 @@ ok   Shift drag, a screen pixel at a time, 23.95 to 24.00
 ok   Shift drag, a screen pixel at a time, -23.95 to -24.00
        -23.95  -23.96  -23.97  -23.98  -23.99  -24.00  | after letting go -24.00
 ok   120 px in 120, 12 and 3 moves: the same pitch, no acceleration
-       1.20  1.20  1.20
-ok   2400 px up, past the edge of the screen: it goes on, never back, and stays when let go
-       23.60  23.60
-ok   turning round: the first pixel back already counts
-       5.00  5.01  5.02  5.03  5.04  5.05  5.06  5.07  5.08  |  5.08  5.07  5.06  5.05  5.04  5.03  5.02  5.01  5.00
+       18.34  18.34  18.34
+ok   from end to end, up: never stuck, never back, and the first pixel of return counts
+       -24.00 .. 24.00 in 64 steps, back 23.85
+ok   from end to end, down: never stuck, never back, and the first pixel of return counts
+       24.00 .. -24.00 in 64 steps, back -23.85
+ok   the wheel up: a cent a notch
+       2.17  2.18  2.19  2.20  2.21  2.22
+ok   the wheel down: a cent a notch
+       2.17  2.16  2.15  2.14  2.13  2.12
+ok   Semitone up clicked at 2.17
+       2.17  3.17
+ok   Semitone down clicked at 2.17
+       2.17  1.17
+ok   Semitone up clicked at -12.37
+       -12.37  -11.37
+ok   Semitone down clicked at -12.37
+       -12.37  -13.37
+ok   Semitone up clicked at 23.50
+       23.50  23.50
 ok   stopped with the button down, then let go: nothing moves by itself
-       2.20  2.20  2.20
+       2.63  2.63  2.63
 ok   Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again
-       2.27  |  2.27  2.28  2.29  2.30  |  2.34
+       3.70  |  3.70  3.71  3.72  3.73  |  4.34
        (JUCE's own mouse event said Shift was UP: wrong)
 ok   four corrections of a pixel, one right after another: the pitch does not go to 0
-       2.18  2.19  2.18  2.19
+       2.32  2.47  2.32  2.47
 ok   a real double click: 0.00
        0.00
 
-670 moves, 0 never arrived; the window took 18.1 ms on average, 158 at most
+573 moves, 0 never arrived; the window took 18.8 ms on average, 35 at most
 
-25 passed, 0 failed
+29 passed, 0 failed
