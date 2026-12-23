@@ -159,13 +159,26 @@ float Knob::yFor (double st) const
     const float y0 = kTravelTop, y1 = (float) getHeight() - kTravelBottom;
     return y1 + (y0 - y1) * (float) ((st + 24.0) / 48.0);
 }
-float Knob::capY() const { return yFor (held && chosen ? choice : (double) value); }
+float Knob::capY() const { return yFor (held && chosen ? choice() : (double) value); }
 
-void Knob::choose (double st)
+// On Windows JUCE does not read Shift from the mouse: a drag carries what the plugin last heard from the keyboard,
+// and a DAW that keeps the keyboard for itself leaves it out of date. So the keyboard is asked directly.
+// That question also rewrites JUCE's own idea of the buttons, which must stay as it was in the middle of a drag
+bool Knob::fineKey (const juce::MouseEvent&)
 {
-    choice = std::round (juce::jlimit (-24.0, 24.0, st) * 100.0) / 100.0;     // rounded here and only here, to the cent
+    const auto before = juce::ModifierKeys::currentModifiers;
+    const auto now = juce::ModifierKeys::getCurrentModifiersRealtime();
+    juce::ModifierKeys::currentModifiers = before;
+    return now.isShiftDown() || now.isCtrlDown();
+}
+
+void Knob::choose (double wanted)
+{
+    wanted = juce::jlimit (-2400.0, 2400.0, wanted);
+    // rounded here and only here. Exactly half way it stays where it is, so up and down take the same distance
+    if (std::abs (wanted - choiceCents) > 0.5) choiceCents = juce::roundToInt (wanted);
     chosen = true;
-    attach.setValueAsPartOfGesture ((float) choice);
+    attach.setValueAsPartOfGesture ((float) choice());
     repaint();
 }
 
@@ -175,7 +188,7 @@ void Knob::parameterMoved (float v)
 {
     value = v;
     // late news from the host while this control is in the hand: the hand wins
-    if (held && chosen && std::abs ((double) v - choice) > 0.0006) attach.setValueAsPartOfGesture ((float) choice);
+    if (held && chosen && std::abs ((double) v - choice()) > 0.0006) attach.setValueAsPartOfGesture ((float) choice());
     repaint();
 }
 
@@ -210,18 +223,19 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     }
     held = true;
     chosen = false;
-    fine = e.mods.isShiftDown() || e.mods.isCtrlDown();
+    fine = isFine (e);
     dragY = e.getScreenY();
     from = e.position.y;
     dragStart = value;
-    loose = value;
+    choiceCents = valueCents();
+    loose = choiceCents;
     lastY = from;
     attach.beginGesture();
 }
 void Knob::mouseDrag (const juce::MouseEvent& e)
 {
     if (! held) return;
-    const bool shift = e.mods.isShiftDown() || e.mods.isCtrlDown();
+    const bool shift = isFine (e);
     if (role == fader)
     {
         const double up = lastY - e.position.y;      // since the last event, and every fraction of it counts
@@ -234,8 +248,8 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
             hidden = true;
             e.source.enableUnboundedMouseMovement (true);
         }
-        const double normal = e.source.isTouch() ? 48.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom) : kPixel;
-        loose = juce::jlimit (-24.0, 24.0, loose + up * (careful ? 0.01 / kFinePixels : normal));
+        const double normal = e.source.isTouch() ? 4800.0 / (double) ((float) getHeight() - kTravelTop - kTravelBottom) : 1.0 / kPixelsPerCent;
+        loose = juce::jlimit (-2400.0, 2400.0, loose + up * (careful ? 1.0 / kFinePixelsPerCent : normal));
         choose (loose);
         return;
     }
@@ -243,19 +257,19 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
     {   // CENTS, Shift pressed or let go on the way: carry on from here, without a jump
         fine = shift;
         from = e.position.y;
-        dragStart = chosen ? (float) choice : value;
+        dragStart = chosen ? (float) choice() : value;
         return;
     }
     const float up = from - e.position.y;
     if (role != plain && ! chosen && up == 0) return;
-    if (role != plain) { choose ((double) dragStart + (double) up * 0.01 / (fine ? kFinePixels : 1.0)); return; }
+    if (role != plain) { choose (std::round ((double) dragStart * 100.0) + (double) up / (fine ? kFinePixelsPerCent : kPixelsPerCent)); return; }
     const auto r = param.getNormalisableRange();
     set (dragStart + (float) (dragY - e.getScreenY()) / pixels * (r.end - r.start) * (shift ? 0.15f : 1.0f), true);
 }
 void Knob::mouseUp (const juce::MouseEvent& e)
 {
     if (! held) return;
-    if (chosen) attach.setValueAsPartOfGesture ((float) choice);     // what is left is what was picked
+    if (chosen) attach.setValueAsPartOfGesture ((float) choice());     // what is left is what was picked
     held = chosen = false;
     if (std::exchange (hidden, false) && e.source.isUnboundedMouseMovementEnabled())
     {
@@ -719,7 +733,7 @@ PitchPillEditor::PitchPillEditor (PitchPillProcessor& p)
     cents.setTooltip ("Turns the whole pitch a cent at a time and goes on into the next semitone. Shift: slower still. Double-click: no cents");
     semis.setTitle ("Semitones");
     cents.setTitle ("Cents");
-    semis.setTooltip ("The whole pitch, -24 to +24. Click a printed number to go exactly there. Hold Shift for single cents. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
+    semis.setTooltip ("The whole pitch, -24 to +24. Drag: a cent a pixel. With Shift: a cent every four. Click a printed number to go exactly there. Wheel: a cent. Ctrl/Cmd + wheel: a semitone. Double-click: 0");
     formant.setTitle ("Formant");
     mix.setTitle ("Mix");
     modeSwitch.setTitle ("Mode");

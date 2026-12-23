@@ -31,25 +31,31 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     static void drawCap (juce::Graphics&, juce::Point<float> centre);
+    // How far the hand goes for a cent. The mouse moves in whole pixels, so a pixel must never be worth
+    // more than a cent: at ten cents a pixel only every tenth value could be reached (2.17, 2.27, 2.37...)
+    static constexpr double kPixelsPerCent = 1.0, kFinePixelsPerCent = 4.0;
+    // Is Shift (or Ctrl) down right now? Asked to the system, not to the event: see fineKey. The tests put their own hand here
+    std::function<bool (const juce::MouseEvent&)> isFine = fineKey;
+    static bool fineKey (const juce::MouseEvent&);
     static constexpr float kCapW = 54.0f, kCapH = 30.0f, kTravelTop = 18.0f, kTravelBottom = 18.0f;
 
 private:
     void paintFader (juce::Graphics&);
     float yFor (double st) const;
-    void choose (double st);
-    static constexpr double kFinePixels = 4.0;       // with Shift, this far for every cent
-    // The plain drag: always the same, whatever the speed of the hand. 10 pixels are a semitone, 480 the whole way.
-    // Each movement is added to the one before, unrounded. The cursor is hidden meanwhile and comes back on the cap.
+    void choose (double wantedCents);
+    // The drag is relative and always the same, whatever the speed of the hand. Each movement is added to the
+    // one before, unrounded. The cursor is hidden meanwhile and comes back on the cap.
     // A finger cannot be hidden: there the cap goes with it, one to one
-    static constexpr double kPixel = 0.10;
-    double loose = 0;                                // where the drag has it, before rounding to the cent
+    double loose = 0;                                // where the drag has it, in cents, before rounding
     float lastY = 0;
     bool hidden = false;
     void parameterMoved (float v);
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;
     int hot = kNoMark;                               // the mark under the pointer
-    double choice = 0;                               // the last pitch picked in this drag
+    int choiceCents = 0;                             // the last pitch picked in this drag, in whole cents: 217 is 2.17
+    double choice() const { return choiceCents / 100.0; }
+    int valueCents() const { return juce::roundToInt ((double) value * 100.0); }
     float wheelSum = 0;                              // crumbs of a notch, from wheels that send it in pieces
     float from = 0;
     void set (float v, bool gesture);

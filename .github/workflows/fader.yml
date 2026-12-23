@@ -1,0 +1,39 @@
+name: PITCH PILL fader (Windows)
+
+# Only for this branch: tests, then the Windows plugin as a download of the run. It publishes to no other branch.
+on:
+  push:
+    branches: [fader-un-cent]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S pitch-pill -B build-pill -DPILL_TESTS=ON
+      - name: Build the plugin
+        run: cmake --build build-pill --config Release --target PitchPill_VST3 --parallel 4
+      - name: Package
+        run: |
+          mkdir -p pack out
+          find build-pill -type d -name "PITCH PILL.vst3" -prune -exec cp -R {} pack/ \;
+          cd pack && 7z a -tzip ../out/PITCH-PILL-Windows.zip . > /dev/null
+      - name: Build the tests
+        run: cmake --build build-pill --config Release --target mouse_test full_test --parallel 4
+      - name: The real mouse of Windows on the fader
+        run: ./build-pill/mouse_test_artefacts/Release/mouse_test.exe 2>&1 | tee out/mouse_test.txt; exit ${PIPESTATUS[0]}
+      - name: The whole plugin
+        if: always()
+        run: ./build-pill/full_test_artefacts/Release/full_test.exe 2>&1 | tee out/full_test.txt; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PITCH-PILL-Windows
+          path: out

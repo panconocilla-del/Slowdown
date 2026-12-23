@@ -55,7 +55,7 @@ endif()
 
 # Exhaustive checks: drawing speed, and the plugin driven like a host does
 if(PILL_TESTS)
-    foreach(t paint_test full_test)
+    foreach(t paint_test full_test mouse_test)
         if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/${t}.cpp)
             juce_add_console_app(${t})
             target_sources(${t} PRIVATE tests/${t}.cpp ${PILL_SOURCES})
