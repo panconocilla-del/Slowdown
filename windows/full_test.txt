@@ -1,0 +1,144 @@
+ok   fader to -12.00                                                -12 st 0 ct  0.5000x  220.0 Hz
+ok   fader to -11.75                                                -11 st -75 ct  0.5073x  223.2 Hz
+ok   fader to -10.38                                                -10 st -38 ct  0.5490x  241.6 Hz
+ok   fader to -8.98                                                 -8 st -98 ct  0.5953x  261.9 Hz
+ok   fader to -12.34                                                -12 st -34 ct  0.4903x  215.7 Hz
+ok   fader to -0.15                                                 0 st -15 ct  0.9914x  436.2 Hz
+ok   fader to 0.00                                                  0 st 0 ct  1.0000x  440.0 Hz
+ok   fader to 7.43                                                  7 st 43 ct  1.5360x  675.8 Hz
+ok   fader to 12.00                                                 12 st 0 ct  2.0000x  880.0 Hz
+ok   fader to -24.00                                                -24 st 0 ct  0.2500x  110.0 Hz
+ok   fader to 24.00                                                 24 st 0 ct  4.0000x  1760.0 Hz
+ok   ratios at the octaves are exact: 0.25 0.5 1 2 4                
+ok   touching the fader, on the cap or on the slot, moves nothing   
+ok   12000 drag moves of every size and speed: always a cent a pixel 0 / 0
+ok   300 releases: not one goes back                                0
+ok   cents, ratio, destination and cap agree after every move       0
+ok   slowly across 0 upwards                                        biggest step 1.0 cents
+ok   slowly across 0 downwards                                      biggest step 1.0 cents
+ok   slowly across -12 upwards                                      biggest step 1.0 cents
+ok   slowly across -12 downwards                                    biggest step 1.0 cents
+ok   slowly across 12 upwards                                       biggest step 1.0 cents
+ok   slowly across 12 downwards                                     biggest step 1.0 cents
+ok   pulled past the end: exactly +24, cents 0                      24
+ok   pulled past the end: exactly -24, cents 0                      -24
+ok   CENTS from 7.43: 450 steps of exactly one cent, both ways, fader in step 5.93
+ok   CENTS from -8.90: 450 steps of exactly one cent, both ways, fader in step -10.40
+ok   CENTS from 0.30: 450 steps of exactly one cent, both ways, fader in step -1.20
+ok   CENTS dragged 30 px from 7.98: 8.28, nothing added twice       8.280
+ok   typed cents and double-click on CENTS                          -8.20, -8.00
+ok   double-click on the fader: exactly 0, in the centre            
+ok   1000 clicks on the printed marks: exact, and the slot itself is free 
+ok   using the fader shows the hint                                 
+ok   the hint goes away by itself                                   
+ok   Shift in the middle of a drag: fine, and no jump either way    -11.50 -11.45 -11.35
+ok   4.20 to 4.21, wheel and Shift                                  4.21
+ok   4.21 to 4.22, wheel and Shift                                  4.22
+ok   -12.00 to -12.01, wheel and Shift                              -12.01
+ok   0.01 to 0.00, wheel and Shift                                  0.00
+ok   0.00 to -0.01, wheel and Shift                                 -0.01
+ok   -4.21 to -4.20, wheel and Shift                                -4.20
+ok   23.99 to 24.00, wheel and Shift                                24.00
+ok   plain, 20 px up from 4.20, slow to instant: the same, and it stays 0.20 0.20 0.20 0.20 
+ok   plain, 20 px down from 4.20, slow to instant: the same, and it stays -0.20 -0.20 -0.20 -0.20 
+ok   plain, 20 px up from 0.00, slow to instant: the same, and it stays 0.20 0.20 0.20 0.20 
+ok   plain, 20 px down from 0.00, slow to instant: the same, and it stays -0.20 -0.20 -0.20 -0.20 
+ok   plain, 20 px up from -21.50, slow to instant: the same, and it stays 0.20 0.20 0.20 0.20 
+ok   plain, 20 px down from -21.50, slow to instant: the same, and it stays -0.20 -0.20 -0.20 -0.20 
+ok   plain, 20 px up from 21.50, slow to instant: the same, and it stays 0.20 0.20 0.20 0.20 
+ok   plain, 20 px down from 21.50, slow to instant: the same, and it stays -0.20 -0.20 -0.20 -0.20 
+ok   Shift, 20 px up from 4.20, slow to instant: the same, and it stays 0.05 0.05 0.05 0.05 
+ok   Shift, 20 px down from 4.20, slow to instant: the same, and it stays -0.05 -0.05 -0.05 -0.05 
+ok   Shift, 20 px up from 0.00, slow to instant: the same, and it stays 0.05 0.05 0.05 0.05 
+ok   Shift, 20 px down from 0.00, slow to instant: the same, and it stays -0.05 -0.05 -0.05 -0.05 
+ok   Shift, 20 px up from -21.50, slow to instant: the same, and it stays 0.05 0.05 0.05 0.05 
+ok   Shift, 20 px down from -21.50, slow to instant: the same, and it stays -0.05 -0.05 -0.05 -0.05 
+ok   Shift, 20 px up from 21.50, slow to instant: the same, and it stays 0.05 0.05 0.05 0.05 
+ok   Shift, 20 px down from 21.50, slow to instant: the same, and it stays -0.05 -0.05 -0.05 -0.05 
+ok   turning round after 900 px from 23.00: it answers at the first pixel 24.00 > 23.99
+ok   turning round after 900 px from -23.00: it answers at the first pixel -24.00 > -23.99
+ok   turning round after 900 px from 3.33: it answers at the first pixel 12.33 > 12.32
+ok   4.37  [+]  5.37                                                5.37
+ok   5.37  [-]  4.37                                                4.37
+ok   -12.25  [+]  -11.25                                            -11.25
+ok   -12.25  [-]  -13.25                                            -13.25
+ok   -0.50  [+]  0.50                                               0.50
+ok   0.50  [-]  -0.50                                               -0.50
+ok   23.00  [+]  24.00                                              24.00
+ok   23.50  [+]  23.50                                              23.50
+ok   -23.99  [-]  -23.99                                            -23.99
+ok   24.00  [+]  24.00                                              24.00
+ok   -24.00  [-]  -24.00                                            -24.00
+ok   both buttons from each of the 4801 values: 100 cents, never past the ends 0
+ok   Shift, hand at 20 px a second: nothing skipped                 60 cents, 0 skipped
+ok   Shift, hand at 60 px a second: nothing skipped                 179 cents, 0 skipped
+ok   Shift, hand at 120 px a second: nothing skipped                359 cents, 0 skipped
+ok   Shift, hand at 240 px a second: nothing skipped                725 cents, 0 skipped
+ok   Shift, hand at 400 px a second: nothing skipped                1201 cents, 0 skipped
+ok   end to end at 60 px/s: 4800 px                                 4800
+ok   end to end at 60 px/s: 4800 px                                 4800
+ok   end to end at 400 px/s: 4800 px                                4800
+ok   end to end at 400 px/s: 4800 px                                4800
+ok   end to end at 5000 px/s: 4800 px                               4800
+ok   end to end at 5000 px/s: 4800 px                               4800
+ok   Shift, end to end up: all 4801 values, one after another       4801
+ok   Shift, end to end down: all 4801 values, one after another     4801
+ok   120 moves of a tenth of a pixel: 3 cents, nothing lost         4.23
+ok   Shift on and off 30 times in a drag: no jump, and it stays     0
+ok   wheel, from -24.00 to +24.00: 4800 notches, 4800 cents         0
+ok   4801 values typed                                              0
+ok   4801 values written and read back by the host, same ratio in the sound 0
+ok   saved and opened                                               0
+ok   a notch sent in 8 pieces is one cent (it was eight)            4.21
+ok   slow automation: screen, knob and sound read the same cent     0
+ok   host insists on -20 during the drag: the hand wins and +7.43 stays 7.43
+ok   automation after the release is obeyed, nothing old writes over it -12
+ok   one change is one write: no echo between fader, CENTS and screen 0 / 1
+ok   wheel: 250 notches, 250 cents                                  2.50
+ok   Formant: top, bottom, double-click default                     -12 .. 12
+ok   Mix: top, bottom, double-click default                         0 .. 100
+ok   200 random ratios and frequencies typed, all exact to 0.1 cent 
+ok   all 49 intervals of the menu                                   
+ok   host automation: every touch is opened and closed once         
+ok   automation from the DAW moves the shift                        5.25
+ok   closing the window in the middle of a drag                     
+ok   window opened and closed 60 times                              
+ok   300 random settings saved and reopened                         0 wrong
+ok   damaged project data does not crash it                         
+ok   a project from the first version opens                         
+ok   an older project with semitones and cents apart: added once    -8.98
+ok   an older project with semitones and cents apart: added once    7.43
+ok   an older project with semitones and cents apart: added once    2.80
+ok   an older project with semitones and cents apart: added once    24.00
+ok   FAST: tuning at all 49 semitones                               worst 0 cents at 0
+ok   FAST: level at all 49 semitones                                worst -0.01 dB at -22
+ok   HQ: tuning at all 49 semitones                                 worst 0 cents at 0
+ok   HQ: level at all 49 semitones                                  worst -0.04 dB at -13
+ok   LIVE: tuning at all 49 semitones                               worst 0 cents at 0
+ok   LIVE: level at all 49 semitones                                worst 0.01 dB at -13
+ok   DRUM: tuning at all 49 semitones                               worst -22 cents at -22
+ok   DRUM: level at all 49 semitones                                worst 1.14 dB at -23
+ok   140 mixes of sample rate, block size, mono/stereo and mode     
+ok   FAST: reported delay is the real one                           60.0 ms, click lands 0 samples off
+ok   HQ: reported delay is the real one                             131.9 ms, click lands 0 samples off
+ok   LIVE: reported delay is the real one                           25.0 ms, click lands 0 samples off
+ok   DRUM: reported delay is the real one                           50.0 ms, click lands 0 samples off
+ok   FAST: octave jumps while playing                               quietest 50 ms -0.3 dB, peak 0.40, sharpest bend 0.0098
+ok   HQ: octave jumps while playing                                 quietest 50 ms -2.6 dB, peak 0.40, sharpest bend 0.0057
+ok   LIVE: octave jumps while playing                               quietest 50 ms -0.4 dB, peak 0.40, sharpest bend 0.0098
+ok   DRUM: octave jumps while playing                               quietest 50 ms -0.5 dB, peak 0.46, sharpest bend 0.0059
+ok   FAST: fader swept -24 to +24 and around 0 while playing        quietest 50 ms -0.2 dB, peak 0.40, sharpest bend 0.0053
+ok   HQ: fader swept -24 to +24 and around 0 while playing          quietest 50 ms -1.0 dB, peak 0.40, sharpest bend 0.0053
+ok   LIVE: fader swept -24 to +24 and around 0 while playing        quietest 50 ms -0.1 dB, peak 0.40, sharpest bend 0.0053
+ok   DRUM: fader swept -24 to +24 and around 0 while playing        quietest 50 ms -0.4 dB, peak 0.46, sharpest bend 0.0054
+ok   FAST: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.0 4.21:-0.0 4.22:-0.0 4.65:-0.0 -12.00:-0.0 -12.01:-0.0 0.01:-0.0 -8.98:-0.0 
+ok   HQ: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.0 4.21:-0.0 4.22:-0.0 4.65:-0.0 -12.00:-0.0 -12.01:-0.0 0.01:-0.0 -8.98:-0.0 
+ok   LIVE: the note that sounds is the number shown, furthest 0.0 cents 4.20:-0.0 4.21:-0.0 4.22:-0.0 4.65:-0.0 -12.00:-0.0 -12.01:-0.0 0.01:-0.0 -8.98:-0.0 
+ok   silence in, silence out                                        
+ok   FAST: CPU with 128-sample blocks                               3.6 % on average, heavy blocks 0.27 of 2.67 ms
+ok   HQ: CPU with 128-sample blocks                                 4.9 % on average, heavy blocks 0.76 of 2.67 ms
+ok   LIVE: CPU with 128-sample blocks                               4.0 % on average, heavy blocks 0.29 of 2.67 ms
+ok   DRUM: CPU with 128-sample blocks                               3.3 % on average, heavy blocks 0.32 of 2.67 ms
+ok   700 random moves, window reopening, with audio running on its own thread 
+
+142 passed, 0 failed

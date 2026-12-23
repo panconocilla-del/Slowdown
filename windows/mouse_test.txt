@@ -1,0 +1,49 @@
+display scale 1.00
+FAIL plain drag, a screen pixel at a time, 2.17 to 2.22
+       2.17  2.19  2.20  2.21
+FAIL plain drag, a screen pixel at a time, 2.22 to 2.17
+       2.22  2.20  2.19  2.18
+FAIL plain drag, a screen pixel at a time, 4.20 to 4.23
+       4.20  4.22  4.23
+FAIL plain drag, a screen pixel at a time, -12.37 to -12.40
+       -12.37  -12.39  -12.40
+FAIL plain drag, a screen pixel at a time, -12.40 to -12.37
+       -12.40  -12.37
+FAIL plain drag, a screen pixel at a time, -0.02 to 0.02
+       -0.02  0.00  0.01
+FAIL plain drag, a screen pixel at a time, 0.02 to -0.02
+       0.02  0.00  -0.01
+FAIL plain drag, a screen pixel at a time, 23.95 to 24.00
+       23.95  23.97  23.98  23.99
+FAIL plain drag, a screen pixel at a time, -23.95 to -24.00
+       -23.95  -23.97  -23.98  -24.00
+ok   Shift drag, a screen pixel at a time, 2.17 to 2.22
+       2.17  2.18  2.19  2.20  2.21  2.22
+ok   Shift drag, a screen pixel at a time, 2.22 to 2.17
+       2.22  2.21  2.20  2.19  2.18  2.17
+ok   Shift drag, a screen pixel at a time, 4.20 to 4.23
+       4.20  4.21  4.22  4.23
+ok   Shift drag, a screen pixel at a time, -12.37 to -12.40
+       -12.37  -12.38  -12.39  -12.40
+ok   Shift drag, a screen pixel at a time, -12.40 to -12.37
+       -12.40  -12.39  -12.38  -12.37
+ok   Shift drag, a screen pixel at a time, -0.02 to 0.02
+       -0.02  -0.01  0.00  0.01  0.02
+ok   Shift drag, a screen pixel at a time, 0.02 to -0.02
+       0.02  0.01  0.00  -0.01  -0.02
+ok   Shift drag, a screen pixel at a time, 23.95 to 24.00
+       23.95  23.96  23.97  23.98  23.99  24.00
+ok   Shift drag, a screen pixel at a time, -23.95 to -24.00
+       -23.95  -23.96  -23.97  -23.98  -23.99  -24.00
+FAIL 120 px in 120, 12 and 3 moves: the same pitch, no acceleration
+       1.19  1.20  0.80
+ok   2400 px up, past the edge of the screen: it goes on, never back, and stays when let go
+       23.20  23.20
+FAIL turning round: the first pixel back already counts
+       5.00  5.02  5.03  5.04  5.06  5.07  5.08  |  5.08  5.06  5.05  5.04  5.03  5.01  5.00
+FAIL stopped with the button down, then let go: nothing moves by itself
+       2.19  2.20  2.20
+ok   Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again
+       2.27  |  2.27  2.28  2.29  2.30  |  2.34
+
+11 passed, 12 failed
