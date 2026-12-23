@@ -57,9 +57,9 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
         const auto g = k->localPointToGlobal (juce::Point<float> ((float) k->getWidth() * 0.5f, k->capY()));
         const double s = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale;
         hand::at (juce::roundToInt (g.x * s), juce::roundToInt (g.y * s)); pump (30);
-        hand::button (true); pump (30);
+        hand::button (true); pump (100);
     };
-    auto letGo = [&] { hand::button (false); pump (60); };
+    auto letGo = [&] { pump (80); hand::button (false); pump (60); };
     // moves of dy pixels, one by one; the values seen on the way, each one once
     auto drag = [&] (int moves, int dy)
     {
@@ -88,7 +88,7 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
             set (w.from); if (fine) hand::shift (true); grab();
             const auto v = drag (juce::roundToInt (n * scale * (fine ? 4 : 1)), up);
             letGo(); if (fine) hand::shift (false); pump (200);
-            check (v == run (w.from, w.to) && cents() == w.to, juce::String (fine ? "Shift" : "plain") + " drag, a screen pixel at a time, " + text (w.from) + " to " + text (w.to), list (v));
+            check (v == run (w.from, w.to) && cents() == w.to, juce::String (fine ? "Shift" : "plain") + " drag, a screen pixel at a time, " + text (w.from) + " to " + text (w.to), list (v) + "  | after letting go " + text (cents()));
         }
 
     {   // the same distance fast and slow
@@ -121,6 +121,14 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
        #endif
         check (a == b && f == run (b, b + 3) && c == b + 3 && std::abs (d - c - 5) <= 1, "Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again", text (a) + "  |  " + list (f) + "  |  " + text (d));
         std::printf ("       (JUCE's own mouse event said Shift was %s)\n", juceKnew ? "down: right" : "UP: wrong");
+    }
+    {   // small corrections one after another are not a double click; a double click still is one
+        set (217); pump (900); juce::StringArray seen; bool good = true; int want = 217;
+        for (int i = 0; i < 4; ++i) { const int dy = i == 2 ? 1 : -1; grab(); drag (1, dy); letGo(); want -= dy; good = good && (scale > 1 || cents() == want) && std::abs (cents() - 217) < 5; seen.add (text (cents())); }
+        check (good, "four corrections of a pixel, one right after another: the pitch does not go to 0", seen.joinIntoString ("  "));
+        pump (900); set (217); const auto g = k->localPointToGlobal (juce::Point<float> ((float) k->getWidth() * 0.5f, k->capY())); hand::at (juce::roundToInt (g.x * scale), juce::roundToInt (g.y * scale)); pump (50);
+        for (int i = 0; i < 2; ++i) { hand::button (true); pump (40); hand::button (false); pump (60); }
+        check (cents() == 0, "a real double click: 0.00", text (cents()));
     }
     std::printf ("\n%d moves, %d never arrived; the window took %.1f ms on average, %.0f at most\n", moved, lost, waited / std::max (1, moved), longest);
     k->removeMouseListener (&ear);

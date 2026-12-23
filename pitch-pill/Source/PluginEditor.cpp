@@ -215,6 +215,7 @@ void Knob::mouseDown (const juce::MouseEvent& e)
 {
     if (role == fader && onTouch) onTouch (false);
     onMark = false;
+    wasDrag = std::exchange (isDrag, false);
     if (const int mark = markAt (e.position); mark != kNoMark)
     {   // straight to it, exactly. It is a button, not the start of a drag
         onMark = true;
@@ -269,6 +270,7 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 void Knob::mouseUp (const juce::MouseEvent& e)
 {
     if (! held) return;
+    isDrag = chosen && e.getLengthOfMousePress() >= kClickMs;
     if (chosen) attach.setValueAsPartOfGesture ((float) choice());     // what is left is what was picked
     held = chosen = false;
     if (std::exchange (hidden, false) && e.source.isUnboundedMouseMovementEnabled())
@@ -284,6 +286,7 @@ void Knob::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (onMark) return;                              // two quick clicks on a mark are still that mark
     mouseUp (e);
+    if (role != plain && (isDrag || wasDrag)) return;
     if (role == cents) set ((float) PitchPillProcessor::split (value).semitones, false);     // no cents, same semitone
     else set (param.convertFrom0to1 (param.getDefaultValue()), false);
 }

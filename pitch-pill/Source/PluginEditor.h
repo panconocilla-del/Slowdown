@@ -53,6 +53,10 @@ private:
     Role role = plain;
     bool held = false, chosen = false, fine = false, onMark = false;
     int hot = kNoMark;                               // the mark under the pointer
+    // Two short drags, one right after the other, are a double click for JUCE, and that would send the pitch to 0.
+    // A press that moved the pitch and lasted longer than a click is a drag, and no double click has one in it
+    static constexpr int kClickMs = 150;
+    bool isDrag = false, wasDrag = false;            // the last press, and the one before
     int choiceCents = 0;                             // the last pitch picked in this drag, in whole cents: 217 is 2.17
     double choice() const { return choiceCents / 100.0; }
     int valueCents() const { return juce::roundToInt ((double) value * 100.0); }
