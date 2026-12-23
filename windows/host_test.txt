@@ -1,0 +1,31 @@
+PITCH PILL 0.2.0, screen 1920 x 1032
+ok   window at 100%
+       820 x 470
+ok   100%: the fader goes with the mouse, never back, and stays
+       2.17 > 5.23 > let go 5.23
+ok   100%: the wheel, a cent a notch
+       2.18  2.19  2.20  2.21  2.22  
+ok   100%: the + button
+       -11.37
+ok   150% picked in the menu: the host's window grows with it
+       1230 x 705
+ok   150%: the fader goes with the mouse, never back, and stays
+       2.17 > 4.21 > let go 4.21
+ok   150%: the wheel, a cent a notch
+       2.18  2.19  2.20  2.21  2.22  
+ok   150%: the + button
+       -11.37
+ok   200% picked in the menu: the host's window grows with it
+       1640 x 940
+ok   200%: the fader goes with the mouse, never back, and stays
+       2.17 > 3.70 > let go 3.70
+ok   200%: the wheel, a cent a notch
+       2.18  2.19  2.20  2.21  2.22  
+ok   200%: the + button
+       -11.37
+ok   saved, closed and opened: the pitch and the size come back
+       -12.37, 1230 x 705
+ok   the window closed and opened five times: the same size
+       1230 x 705
+
+14 passed, 0 failed

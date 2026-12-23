@@ -58,7 +58,13 @@ ok   four corrections of a pixel, one right after another: the pitch does not go
        2.32  2.47  2.32  2.47
 ok   a real double click: 0.00
        0.00
+ok   size 150%: 20 px of mouse are 20 px of cap, and Shift goes cent by cent
+       1230 x 705, cap 20.02 px  |  2.17  2.18  2.19  2.20  2.21  2.22
+ok   size 200%: 20 px of mouse are 20 px of cap, and Shift goes cent by cent
+       1640 x 940, cap 20.02 px  |  2.17  2.18  2.19  2.20  2.21  2.22
+ok   size 100%: 20 px of mouse are 20 px of cap, and Shift goes cent by cent
+       820 x 470, cap 20.02 px  |  2.17  2.18  2.19  2.20  2.21  2.22
 
-573 moves, 0 never arrived; the window took 18.8 ms on average, 35 at most
+723 moves, 0 never arrived; the window took 22.3 ms on average, 38 at most
 
-29 passed, 0 failed
+32 passed, 0 failed
