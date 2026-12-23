@@ -1,12 +1,12 @@
 name: PITCH PILL fader (Windows)
 
-# Only for this branch: tests, then the Windows plugin as a download of the run. It publishes to no other branch.
+# Only for this branch: tests, then the plugin and the results in the folder windows/ of this same branch. No other branch is touched.
 on:
   push:
     branches: [fader-un-cent]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -37,3 +37,12 @@ jobs:
         with:
           name: PITCH-PILL-Windows
           path: out
+      - name: Leave the result in this branch
+        if: always()
+        run: |
+          rm -rf windows && cp -R out windows
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -f windows
+          git commit -q -m "Windows build of ${{ github.sha }}"
+          git push origin HEAD:fader-un-cent
