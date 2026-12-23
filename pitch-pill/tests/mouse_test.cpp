@@ -42,6 +42,11 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
     pump (500);
     Knob* k = nullptr;
     for (auto* c : ed->getChildren()) if (c->getTitle() == "Semitones") k = dynamic_cast<Knob*> (c);
+    // every drag the window gets. The next pixel waits for the one before to arrive: two that arrive together are
+    // one move of two pixels, for Windows too, and here each one has to be seen by itself
+    struct Ear : juce::MouseListener { int drags = 0; bool shift = false; void mouseDrag (const juce::MouseEvent& e) override { ++drags; shift = e.mods.isShiftDown(); } } ear;
+    k->addMouseListener (&ear, false);
+    int lost = 0, moved = 0; double waited = 0, longest = 0;
     auto* host = p.apvts.getParameter ("pitch");
     // the parameter as the host has it, not the text on the screen
     auto cents = [&] { return juce::roundToInt ((double) host->convertFrom0to1 (host->getValue()) * 100.0); };
@@ -59,7 +64,14 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
     auto drag = [&] (int moves, int dy)
     {
         std::vector<int> v { cents() };
-        for (int i = 0; i < moves; ++i) { hand::by (dy); pump (12); if (cents() != v.back()) v.push_back (cents()); }
+        for (int i = 0; i < moves; ++i) {
+            const int before = ear.drags; const double t0 = juce::Time::getMillisecondCounterHiRes();
+            hand::by (dy); ++moved;
+            while (ear.drags == before && juce::Time::getMillisecondCounterHiRes() - t0 < 500) pump (1);
+            const double ms = juce::Time::getMillisecondCounterHiRes() - t0; waited += ms; longest = std::max (longest, ms);
+            if (ear.drags == before) ++lost;
+            if (cents() != v.back()) v.push_back (cents());
+        }
         return v;
     };
     auto list = [&] (const std::vector<int>& v) { juce::StringArray a; for (int c : v) a.add (text (c)); return a.joinIntoString ("  "); };
@@ -102,12 +114,16 @@ int main (int argc, char** argv)      // mouse_test 1.5: as on a screen at 150 %
         HWND other = CreateWindowW (L"EDIT", L"", WS_OVERLAPPEDWINDOW, 0, 0, 50, 50, nullptr, nullptr, nullptr, nullptr); SetFocus (other);
        #endif
         hand::shift (true); pump (50); const int b = cents(); const auto f = drag (juce::roundToInt (12 * scale), -1);
+        const bool juceKnew = ear.shift;
         hand::shift (false); pump (50); const int c = cents(); drag (juce::roundToInt (5 * scale), -1); const int d = cents(); letGo();
        #if JUCE_WINDOWS
         DestroyWindow (other);
        #endif
         check (a == b && f == run (b, b + 3) && c == b + 3 && std::abs (d - c - 5) <= 1, "Shift pressed and let go half way: no jump, 12 px are 3 cents, then plain again", text (a) + "  |  " + list (f) + "  |  " + text (d));
+        std::printf ("       (JUCE's own mouse event said Shift was %s)\n", juceKnew ? "down: right" : "UP: wrong");
     }
+    std::printf ("\n%d moves, %d never arrived; the window took %.1f ms on average, %.0f at most\n", moved, lost, waited / std::max (1, moved), longest);
+    k->removeMouseListener (&ear);
     std::printf ("\n%d passed, %d failed\n", passed, fails);
     return fails;
 }
